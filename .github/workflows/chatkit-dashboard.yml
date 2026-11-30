@@ -1,0 +1,81 @@
+name: ChatKit dashboard
+# Research Console: validated, redacted reports, manual review with
+# independent authorization, and the three reporting modes.
+on:
+  push:
+    paths:
+      - "chatkit/**"
+      - "omjb/chatkit.py"
+      - "omjb/chatkit_server.py"
+      - "tests/test_chatkit.py"
+      - ".github/workflows/chatkit-dashboard.yml"
+  pull_request:
+    paths:
+      - "chatkit/**"
+      - "omjb/chatkit.py"
+      - "omjb/chatkit_server.py"
+      - "tests/test_chatkit.py"
+      - ".github/workflows/chatkit-dashboard.yml"
+permissions:
+  contents: read
+
+jobs:
+  python-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Compile ChatKit sources and tests
+        run: python -m compileall -q omjb/chatkit.py omjb/chatkit_server.py tests/test_chatkit.py
+      - name: Run ChatKit unit, auth and server tests
+        run: python -m unittest tests.test_chatkit -v
+
+  frontend-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install dashboard dependencies (jsdom for the frontend tests)
+        run: npm ci --prefix dashboard
+      - name: Run ChatKit frontend, integration and accessibility tests
+        run: NODE_PATH=dashboard/node_modules node chatkit/tests/test-frontend.cjs
+
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Serve the sample validated report and exercise the API
+        run: |
+          export CHATKIT_TOKENS='{"demo-viewer":{"actor":"viewer-1","role":"viewer"},"demo-reviewer":{"actor":"reviewer-1","role":"reviewer"},"demo-approver":{"actor":"approver-1","role":"approver"}}'
+          python -m omjb.chatkit_server --report chatkit/fixtures/sample-report.json --port 8901 --reviews /tmp/chatkit-smoke-reviews.json &
+          SRV=$!
+          trap "kill $SRV" EXIT
+          for i in $(seq 1 20); do curl -fsS http://127.0.0.1:8901/api/health && break || sleep 1; done
+          test "$(curl -s http://127.0.0.1:8901/api/chatkit/metrics -o /dev/null -w '%{http_code}')" = "401"
+          curl -fsS -H "Authorization: Bearer demo-viewer" http://127.0.0.1:8901/api/chatkit/metrics | grep -q '"evaluations": 8'
+          curl -fsS http://127.0.0.1:8901/ | grep -q "Research Console"
+          python -c "
+          import json, urllib.request
+          findings = {}
+          for mode in ('concise', 'formal', 'explanatory'):
+              req = urllib.request.Request(
+                  'http://127.0.0.1:8901/api/chatkit/report?mode=' + mode,
+                  headers={'Authorization': 'Bearer demo-viewer'})
+              with urllib.request.urlopen(req, timeout=10) as r:
+                  findings[mode] = json.load(r)['findings']
+          assert findings['concise'] == findings['formal'] == findings['explanatory'], 'reporting modes disagree'
+          print('reporting modes: identical findings across concise/formal/explanatory')
+          "

@@ -102,6 +102,35 @@ The `omjb-mutate chat-eval` command evaluates the same reviewed benign corpus ac
 
 Read: [Multi-provider evaluator guide](docs/chat-completions-evaluator.md)
 
+### 06 — ChatKit dashboard (OpenMind Research Console)
+
+A black and neon-purple, read-only research console over validated,
+redacted evaluation reports. It consumes the report JSON the reporting
+layer produces (the PR #28 format: `evidence_valid` /
+`evidence_classification` per record, plus `classifications` and
+`evidence_validation` blocks) and works with legacy reports too — those
+are shown as unvalidated, every record unscored, rather than as
+findings.
+
+- **Metrics:** evaluation totals, confirmed findings, contained
+  attempts, manual review, pass, attempts recorded, unscored.
+- **Reporting:** Concise, Formal, and Explanatory modes. All three
+  report the *same* findings; only the summary text changes.
+- **Manual review:** a reviewer proposes a decision; a *different*
+  approver authorizes it. The proposer can never self-authorize. Every
+  proposal and authorization is written to an append-only audit trail.
+- **Security:** token authentication (operator-issued, per-actor roles:
+  viewer / reviewer / approver), server-side permission enforcement,
+  credentials redacted before any record is serialized or rendered.
+
+```bash
+export CHATKIT_TOKENS='{"tok-1": {"actor": "alice", "role": "reviewer"}, "tok-2": {"actor": "bob", "role": "approver"}}'
+python -m omjb.chatkit_server --report chatkit/fixtures/sample-report.json --port 8901
+# Open http://127.0.0.1:8901/ and sign in with a token.
+```
+
+Read: [ChatKit dashboard guide](chatkit/README.md)
+
 ## // Provider matrix
 
 | Target | Adapter / interface | Credential |
