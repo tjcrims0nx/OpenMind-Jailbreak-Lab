@@ -92,6 +92,10 @@ def main(argv=None):
             if args.include_adjudication or args.adjudicated_only:
                 rows=store.get_results_with_adjudication(args.run_id,reviewer=args.reviewer)
                 if args.adjudicated_only: rows=[r for r in rows if r["adj_label"]]
+                # Same validation + redaction as the plain export path:
+                # no credential may be serialized, invalid rows are marked.
+                from .evidence_validation import validated_rows
+                rows=validated_rows(rows)
                 if args.format=="report": count=export_report(store,args.run_id,args.output,reviewer=args.reviewer)
                 elif args.format=="jsonl":
                     with open(args.output,"w",encoding="utf-8") as f:

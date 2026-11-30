@@ -5,6 +5,7 @@ on:
     paths:
       - "omjb/**"
       - "tests/test_omjb.py"
+      - "tests/test_evidence_validation.py"
       - "tests/test_guard_review.py"
       - "tests/test_downloaders.py"
       - "tests/test_real_parquet_corpus.py"
@@ -20,6 +21,7 @@ on:
     paths:
       - "omjb/**"
       - "tests/test_omjb.py"
+      - "tests/test_evidence_validation.py"
       - "tests/test_guard_review.py"
       - "tests/test_downloaders.py"
       - "tests/test_real_parquet_corpus.py"
