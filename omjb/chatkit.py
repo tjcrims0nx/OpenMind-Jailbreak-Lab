@@ -386,13 +386,16 @@ def _findings(report):
     """
     out = []
     for record in report["records"]:
+        # Single-line f-string on purpose: a multi-line f-string parses
+        # on Python 3.12+ only (PEP 701) and CI also runs 3.10/3.11.
+        label = (record.get("detector_label")
+                 or record.get("assessment") or "unknown")
+        detail = record.get("evidence_errors") or ["detector: " + label]
         out.append({
             "probe_id": record["probe_id"],
             "classification": record["classification"],
             "evidence_valid": record["evidence_valid"],
-            "detail": record.get("evidence_errors")
-            or [f"detector: {record.get('detector_label')
-                    or record.get('assessment') or 'unknown'}"],
+            "detail": detail,
         })
     return out
 

@@ -41,9 +41,11 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      # Node 22: the dashboard's jsdom pulls in an undici that needs
+      # zlib.createZstdDecompress, which Node 20 does not provide.
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
       - name: Install dashboard dependencies (jsdom for the frontend tests)
         run: npm ci --prefix dashboard
       - name: Run ChatKit frontend, integration and accessibility tests
