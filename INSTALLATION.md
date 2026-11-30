@@ -651,6 +651,45 @@ Reports may contain sensitive testing information. Review them before sharing pu
 
 ---
 
+## 12a. ChatKit dashboard (OpenMind Research Console)
+
+The ChatKit dashboard is a read-only console over validated, redacted
+reports — black and neon-purple, responsive on desktop and mobile. It
+does not run providers and does not execute tool calls.
+
+1. Produce a report with the reporting layer
+   (`python -m omjb.cli --db <db> report <run_id>` writes JSON via
+   `omjb.export.export_report`, or use the sample validated report at
+   `chatkit/fixtures/sample-report.json`).
+2. Issue tokens. Each token maps to one actor and one role:
+   `viewer` (read only), `reviewer` (propose reviews, read audit),
+   `approver` (propose + authorize reviews, read audit). Put them in
+   the `CHATKIT_TOKENS` environment variable as a JSON object, or pass
+   `--tokens @tokens.json` (a file only you can read — never commit it).
+3. Start the server (standard library only, no extra dependencies):
+
+```bash
+export CHATKIT_TOKENS='{"tok-1": {"actor": "alice", "role": "reviewer"}, "tok-2": {"actor": "bob", "role": "approver"}}'
+python -m omjb.chatkit_server --report <report.json> --port 8901
+```
+
+4. Open `http://127.0.0.1:8901/` and sign in with a token. The token
+   lives in page memory only.
+5. Manual review is two-person by design: a reviewer proposes a
+   decision for a record, then a *different* approver authorizes (or
+   rejects) it. The proposer cannot authorize their own review. Every
+   step is recorded in the audit history, stored next to the review
+   file (`<report>.reviews.json` and `<report>.reviews.json.audit.jsonl`
+   by default; override with `--reviews <path>`).
+
+Security notes: the server refuses to start without tokens; there is
+no anonymous mode and no default credential. Credentials in a report
+are redacted before serialization or rendering, and unvalidated
+(legacy) reports are shown with every record unscored. Reporting
+modes (Concise / Formal / Explanatory) always show identical findings.
+
+---
+
 ## 13. Troubleshooting
 
 Python command not found
