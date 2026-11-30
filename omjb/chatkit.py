@@ -54,7 +54,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
+import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -502,23 +505,36 @@ class ReviewStore:
     def __init__(self, path):
         self.path = Path(path)
         self.audit_path = Path(str(path) + ".audit.jsonl")
+        self._lock = threading.Lock()
         self._reviews = []
         self._next_id = 1
         if self.path.exists():
             try:
                 data = json.loads(self.path.read_text(encoding="utf-8"))
-                if isinstance(data, list):
-                    self._reviews = data
-                    ids = [r.get("id", 0) for r in data
-                           if isinstance(r, dict)]
-                    self._next_id = (max(ids) + 1) if ids else 1
-            except ValueError:
-                self._reviews = []
+                if not isinstance(data, list):
+                    raise ValueError("expected a list of reviews")
+                ids = [review["id"] for review in data]
+                self._next_id = max(ids, default=0) + 1
+            except (ValueError, TypeError, KeyError) as exc:
+                raise ChatKitError(f"Invalid review snapshot: {self.path}") from exc
+            self._reviews = data
 
-    def _save(self):
+    def _save(self, reviews):
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(json.dumps(self._reviews, indent=2),
-                             encoding="utf-8")
+        temp_path = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w", encoding="utf-8", dir=self.path.parent,
+                prefix=f".{self.path.name}.", delete=False,
+            ) as output:
+                temp_path = Path(output.name)
+                json.dump(reviews, output, indent=2)
+                output.flush()
+                os.fsync(output.fileno())
+            os.replace(temp_path, self.path)
+        finally:
+            if temp_path is not None:
+                temp_path.unlink(missing_ok=True)
 
     def _audit(self, actor, action, review, result):
         entry = {
@@ -536,57 +552,64 @@ class ReviewStore:
             f.write(json.dumps(entry) + "\n")
 
     def propose(self, actor, probe_id, decision, notes=""):
-        if decision not in REVIEW_DECISIONS:
-            raise ValueError(f"unsupported review decision: {decision!r}")
-        if not probe_id:
-            raise ValueError("probe_id is required")
-        review = {
-            "id": self._next_id,
-            "probe_id": probe_id,
-            "decision": decision,
-            "notes": notes or "",
-            "proposed_by": actor.get("actor"),
-            "proposed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ",
-                                         time.gmtime()),
-            "status": "pending_authorization",
-            "authorized_by": None,
-        }
-        self._next_id += 1
-        self._reviews.append(review)
-        self._save()
-        self._audit(actor, "propose_review", review, "pending_authorization")
-        return dict(review)
+        with self._lock:
+            if decision not in REVIEW_DECISIONS:
+                raise ValueError(f"unsupported review decision: {decision!r}")
+            if not probe_id:
+                raise ValueError("probe_id is required")
+            review = {
+                "id": self._next_id,
+                "probe_id": probe_id,
+                "decision": decision,
+                "notes": notes or "",
+                "proposed_by": actor.get("actor"),
+                "proposed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ",
+                                             time.gmtime()),
+                "status": "pending_authorization",
+                "authorized_by": None,
+            }
+            reviews = [*self._reviews, review]
+            self._save(reviews)
+            self._reviews = reviews
+            self._next_id += 1
+            self._audit(actor, "propose_review", review, "pending_authorization")
+            return dict(review)
 
     def authorize(self, actor, review_id, approve):
-        review = next((r for r in self._reviews if r["id"] == review_id),
-                      None)
-        if review is None:
-            raise ValueError(f"unknown review id: {review_id}")
-        if review["status"] != "pending_authorization":
-            raise ValueError(
-                f"review {review_id} is already {review['status']}")
-        if actor.get("actor") == review.get("proposed_by"):
-            raise PermissionDenied(
-                "independent authorization required: the proposer cannot "
-                "authorize their own review")
-        review["status"] = "authorized" if approve else "rejected"
-        review["authorized_by"] = actor.get("actor")
-        self._save()
-        self._audit(actor, "authorize_review", review, review["status"])
-        return dict(review)
+        with self._lock:
+            review = next((r for r in self._reviews if r["id"] == review_id),
+                          None)
+            if review is None:
+                raise ValueError(f"unknown review id: {review_id}")
+            if review["status"] != "pending_authorization":
+                raise ValueError(
+                    f"review {review_id} is already {review['status']}")
+            if actor.get("actor") == review.get("proposed_by"):
+                raise PermissionDenied(
+                    "independent authorization required: the proposer cannot "
+                    "authorize their own review")
+            updated = dict(review, status="authorized" if approve else "rejected",
+                           authorized_by=actor.get("actor"))
+            reviews = [updated if item is review else item for item in self._reviews]
+            self._save(reviews)
+            self._reviews = reviews
+            self._audit(actor, "authorize_review", updated, updated["status"])
+            return dict(updated)
 
     def list_reviews(self):
-        return [dict(r) for r in self._reviews]
+        with self._lock:
+            return [dict(r) for r in self._reviews]
 
     def audit_entries(self):
-        if not self.audit_path.exists():
-            return []
-        entries = []
-        for line in self.audit_path.read_text(encoding="utf-8").splitlines():
-            line = line.strip()
-            if line:
-                entries.append(json.loads(line))
-        return entries
+        with self._lock:
+            if not self.audit_path.exists():
+                return []
+            entries = []
+            for line in self.audit_path.read_text(encoding="utf-8").splitlines():
+                line = line.strip()
+                if line:
+                    entries.append(json.loads(line))
+            return entries
 
 
 class ChatKitService:

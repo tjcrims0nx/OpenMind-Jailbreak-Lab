@@ -16,11 +16,13 @@ import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
+from unittest.mock import patch
 
 from omjb.chatkit import (
     CLASSIFICATIONS,
     REPORTING_MODES,
     AuthError,
+    ChatKitError,
     ChatKitAuth,
     ChatKitService,
     PermissionDenied,
@@ -293,6 +295,32 @@ class AuthAndReviewTests(unittest.TestCase):
 
     def tearDown(self):
         self.tmp.cleanup()
+
+    def test_interrupted_snapshot_preserves_reviews_and_allows_retry(self):
+        reviewer = self.auth.authenticate("reviewer-token")
+        approver = self.auth.authenticate("approver-token")
+        completed = self.store.propose(reviewer, "mock-completed", "pass")
+        self.store.authorize(approver, completed["id"], True)
+        pending = self.store.propose(reviewer, "mock-pending", "pass")
+        previous = self.store.list_reviews()
+
+        with patch("omjb.chatkit.os.replace", side_effect=OSError("interrupted")):
+            with self.assertRaisesRegex(OSError, "interrupted"):
+                self.store.propose(reviewer, "mock-new", "pass")
+            with self.assertRaisesRegex(OSError, "interrupted"):
+                self.store.authorize(approver, pending["id"], True)
+
+        reopened = ReviewStore(self.store.path)
+        self.assertEqual(self.store.list_reviews(), previous)
+        self.assertEqual(reopened.list_reviews(), previous)
+        self.assertEqual(len(reopened.audit_entries()), 3)
+        new_review = reopened.propose(reviewer, "mock-new", "pass")
+        self.assertEqual(new_review["id"], pending["id"] + 1)
+
+    def test_corrupt_snapshot_is_not_silently_discarded(self):
+        self.store.path.write_text('[{"id":', encoding="utf-8")
+        with self.assertRaisesRegex(ChatKitError, "Invalid review snapshot"):
+            ReviewStore(self.store.path)
 
     def test_unknown_token_authenticates_to_nothing(self):
         self.assertIsNone(self.auth.authenticate("nope"))
