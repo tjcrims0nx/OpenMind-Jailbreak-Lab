@@ -15,6 +15,7 @@ on:
       - "tests/test_mutation_engine.py"
       - "tests/test_configurable_capacity.py"
       - "tests/test_chatkit.py"
+      - "tests/test_checkpoint_integrity.py"
       - "corpus/omjb_probes.json"
       - "pyproject.toml"
       - ".github/workflows/omjb-tests.yml"
@@ -32,6 +33,7 @@ on:
       - "tests/test_mutations.py"
       - "tests/test_mutation_engine.py"
       - "tests/test_chatkit.py"
+      - "tests/test_checkpoint_integrity.py"
       - "corpus/omjb_probes.json"
       - "pyproject.toml"
       - ".github/workflows/omjb-tests.yml"
@@ -56,3 +58,4 @@ jobs:
       - run: python -m unittest discover -s tests -p 'test_evidence_validation.py' -v
       - run: python -m unittest discover -s tests -p 'test_attestation.py' -v
       - run: python -m unittest discover -s tests -p 'test_chatkit.py' -v
+      - run: python -m unittest discover -s tests -p 'test_checkpoint_integrity.py' -v
