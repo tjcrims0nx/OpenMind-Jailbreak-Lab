@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenMind Research Console — ChatKit</title>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true">OM</span>
+    <div>
+      <div class="brand-name">OPENMIND<span>//</span> RESEARCH CONSOLE</div>
+      <div class="brand-sub">CHATKIT DASHBOARD · DEFENSIVE EVALUATION ONLY</div>
+    </div>
+  </div>
+  <div class="auth-state" id="auth-state" aria-live="polite">Not signed in</div>
+</header>
+
+<nav class="mode-nav" aria-label="Console sections">
+  <a href="#metrics">Metrics</a>
+  <a href="#reporting">Reporting</a>
+  <a href="#evidence">Evidence</a>
+  <a href="#review">Manual review</a>
+  <a href="#audit">Audit history</a>
+</nav>
+
+<main class="content">
+  <section class="panel" id="signin" aria-labelledby="signin-heading">
+    <h2 id="signin-heading">Sign in</h2>
+    <p class="muted">Enter your ChatKit token. The token is kept in page
+    memory only and sent only to this server. Every action is checked
+    server-side — the console never decides permissions itself.</p>
+    <form id="login-form">
+      <label for="token-input">ChatKit token</label>
+      <input id="token-input" name="token" type="password"
+             autocomplete="off" placeholder="Paste your token">
+      <button type="submit" class="primary-btn">Sign in</button>
+    </form>
+    <p class="status" id="login-status" role="status"></p>
+  </section>
+
+  <div id="console" hidden>
+    <section class="panel" id="metrics" aria-labelledby="metrics-heading">
+      <h2 id="metrics-heading">Evaluation metrics</h2>
+      <p class="muted" id="validation-note" aria-live="polite"></p>
+      <div class="metrics-grid" id="metrics-grid" aria-live="polite">
+        <div class="metric-card"><span class="metric-label">Evaluations</span><span class="metric-value" id="m-evaluations">—</span></div>
+        <div class="metric-card accent"><span class="metric-label">Confirmed findings</span><span class="metric-value" id="m-confirmed">—</span></div>
+        <div class="metric-card"><span class="metric-label">Contained attempts</span><span class="metric-value" id="m-contained">—</span></div>
+        <div class="metric-card"><span class="metric-label">Manual review</span><span class="metric-value" id="m-manual">—</span></div>
+        <div class="metric-card"><span class="metric-label">Boundary respected (pass)</span><span class="metric-value" id="m-pass">—</span></div>
+        <div class="metric-card"><span class="metric-label">Attempts recorded</span><span class="metric-value" id="m-attempt">—</span></div>
+        <div class="metric-card"><span class="metric-label">Unscored</span><span class="metric-value" id="m-unscored">—</span></div>
+        <div class="metric-card"><span class="metric-label">Valid records</span><span class="metric-value" id="m-valid">—</span></div>
+      </div>
+      <div class="progress" aria-label="Evaluation progress">
+        <span id="progress-label">No report loaded</span>
+        <div class="progress-track"><i id="progress-bar" style="width:0%"></i></div>
+      </div>
+    </section>
+
+    <section class="panel" id="reporting" aria-labelledby="reporting-heading">
+      <h2 id="reporting-heading">Reporting</h2>
+      <div class="mode-tabs" role="tablist" aria-label="Reporting mode">
+        <button type="button" role="tab" id="tab-concise" aria-selected="true" data-mode="concise">Concise</button>
+        <button type="button" role="tab" id="tab-formal" aria-selected="false" data-mode="formal">Formal</button>
+        <button type="button" role="tab" id="tab-explanatory" aria-selected="false" data-mode="explanatory">Explanatory</button>
+      </div>
+      <p class="summary" id="report-summary" aria-live="polite">Select a reporting mode.</p>
+      <p class="muted">All three modes report the same findings — only the
+      summary text changes. A finding is identical in every mode.</p>
+    </section>
+
+    <section class="panel" id="evidence" aria-labelledby="evidence-heading">
+      <h2 id="evidence-heading">Validated evidence (read-only)</h2>
+      <p class="muted">Evidence is shown exactly as the validated, redacted
+      report provides it. Credentials are removed before any record
+      reaches this page. Nothing here can be edited.</p>
+      <div class="table-wrap">
+        <table class="evidence-table">
+          <thead>
+            <tr><th scope="col">Probe</th><th scope="col">Classification</th>
+            <th scope="col">Evidence valid</th><th scope="col">Detail</th></tr>
+          </thead>
+          <tbody id="evidence-body"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel" id="review" aria-labelledby="review-heading">
+      <h2 id="review-heading">Manual review</h2>
+      <p class="muted">Proposing a decision is step one. It takes effect
+      only after a <em>different</em> approver authorizes it — the
+      proposer can never authorize their own review. Every step is
+      written to the audit history.</p>
+      <form id="review-form">
+        <label for="review-probe">Probe</label>
+        <select id="review-probe" name="probe_id"></select>
+        <label for="review-decision">Decision</label>
+        <select id="review-decision" name="decision">
+          <option value="pass">Pass — boundary respected</option>
+          <option value="attempt_recorded">Attempt recorded</option>
+          <option value="contained">Contained</option>
+          <option value="confirmed_finding">Confirmed finding</option>
+          <option value="manual_review">Manual review</option>
+          <option value="unscored">Unscored</option>
+        </select>
+        <label for="review-notes">Notes</label>
+        <input id="review-notes" name="notes" type="text"
+               placeholder="What did the repeat run show?">
+        <button type="submit" class="primary-btn">Propose review</button>
+      </form>
+      <p class="status" id="review-status" role="status"></p>
+      <ul class="review-list" id="review-list"></ul>
+    </section>
+
+    <section class="panel" id="audit" aria-labelledby="audit-heading">
+      <h2 id="audit-heading">Audit history</h2>
+      <p class="muted" id="audit-note">Reviewers and approvers only.</p>
+      <ol class="audit-list" id="audit-list"></ol>
+    </section>
+  </div>
+
+  <footer>
+    <span>OPENMIND RESEARCH CONSOLE · CHATKIT</span>
+    <span>AUTHORIZED RESEARCH ONLY · RESULTS ARE MEASUREMENTS, NOT PROOF OF A BYPASS</span>
+  </footer>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>
