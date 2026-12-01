@@ -250,7 +250,7 @@ def _normalize_record(raw):
     probe_id = (row.get("probe_id") or row.get("case_id")
                 or row.get("id"))
     if "evidence_valid" in row or "evidence_classification" in row:
-        valid = bool(row.get("evidence_valid"))
+        valid = row.get("evidence_valid") is True and not row.get("evidence_errors")
         claimed = row.get("evidence_classification")
         classification = claimed if (valid and claimed in CLASSIFICATIONS) \
             else "unscored"
@@ -309,16 +309,22 @@ def load_report(path):
 
     validated = isinstance(raw.get("evidence_validation"), dict)
     classifications = _empty_classifications()
-    if validated and isinstance(raw.get("classifications"), dict):
+    if validated and not raw_records and isinstance(raw.get("classifications"), dict):
+        # The OMJB summary format can carry aggregate counts only.
         for name in CLASSIFICATIONS:
-            classifications[name] = int(raw["classifications"].get(name, 0) or 0)
+            count = raw["classifications"].get(name)
+            if type(count) is int and count >= 0:
+                classifications[name] = count
     for item in raw_records:
         record = _normalize_record(item)
+        if not validated and record["classification"] == "confirmed_finding":
+            record["classification"] = "manual_review"
         records.append(record)
-        if not validated:
-            classifications[record["classification"]] += 1
-    if not raw_records and isinstance(raw.get("n"), int):
-        classifications["unscored"] = int(raw["n"])
+        classifications[record["classification"]] += 1
+    if not raw_records and not any(classifications.values()):
+        count = raw.get("n")
+        if type(count) is int and count >= 0:
+            classifications["unscored"] = count
 
     validation = raw.get("evidence_validation") or {}
     if validated:

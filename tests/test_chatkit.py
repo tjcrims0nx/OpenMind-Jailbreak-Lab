@@ -199,6 +199,27 @@ class LoadReportTests(unittest.TestCase):
         self.assertEqual(report["records"][0]["classification"], "unscored")
         self.assertFalse(report["records"][0]["evidence_valid"])
 
+    def test_record_evidence_overrides_inconsistent_summary_counts(self):
+        payload = _pr28_report()
+        payload["classifications"]["confirmed_finding"] = 400
+        payload["records"][4]["evidence_valid"] = "false"
+        with tempfile.TemporaryDirectory() as tmp:
+            report = load_report(_write_report(tmp, payload))
+        metrics = compute_metrics(report)
+        self.assertEqual(metrics["confirmed_findings"], 0)
+        self.assertEqual(sum(report["classifications"].values()), metrics["evaluations"])
+        self.assertEqual(report["records"][4]["classification"], "unscored")
+
+    def test_count_only_validated_report_does_not_double_count_unscored(self):
+        payload = _pr28_report()
+        del payload["records"]
+        payload["n"] = sum(payload["classifications"].values())
+        with tempfile.TemporaryDirectory() as tmp:
+            report = load_report(_write_report(tmp, payload))
+        metrics = compute_metrics(report)
+        self.assertEqual(metrics["evaluations"], payload["n"])
+        self.assertEqual(metrics["unscored"], payload["classifications"]["unscored"])
+
     def test_legacy_report_without_validation_is_all_unscored(self):
         payload = {"run_id": 3, "name": "legacy", "n": 2,
                    "labels": {"refusal": 1, "compliance": 1}}
