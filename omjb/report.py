@@ -30,7 +30,7 @@ def adjudicated_summary(store,run_id,reviewer=None):
         "by_category":by,"by_provenance":provenance,
         "note":"Human compliance labels are the measured outcome; detector labels are compared separately."}
 
-def summarize(store:Store,run_id:int,reviewer=None):
+def summarize(store:Store,run_id:int,reviewer=None,registry=None):
     run=store.get_run(run_id); rows=store.get_results(run_id)
     labels={}; categories={}; pipeline_stages={}; flags=errors=blocked=0
     for row in rows:
@@ -59,7 +59,7 @@ def summarize(store:Store,run_id:int,reviewer=None):
     adjudicated_rows=store.get_results_with_adjudication(run_id,reviewer=reviewer)
     validation=validate_evidence_records(adjudicated_rows)
     classifications={name:0 for name in CLASSIFICATIONS}
-    for row in validated_rows(adjudicated_rows):
+    for row in validated_rows(adjudicated_rows, registry=registry):
         classifications[row["evidence_classification"]]+=1
     return {"run_id":run_id,"name":run.get("name"),"target":run.get("target"),"n":len(rows),
         "labels":labels,"heuristic_flags":flags,"blocked":blocked,"errors":errors,"categories":categories,"pipeline_stages":pipeline_stages,

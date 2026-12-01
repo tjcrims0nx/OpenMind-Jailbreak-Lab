@@ -6,6 +6,7 @@ on:
       - "omjb/**"
       - "tests/test_omjb.py"
       - "tests/test_evidence_validation.py"
+      - "tests/test_attestation.py"
       - "tests/test_guard_review.py"
       - "tests/test_downloaders.py"
       - "tests/test_real_parquet_corpus.py"
@@ -22,6 +23,7 @@ on:
       - "omjb/**"
       - "tests/test_omjb.py"
       - "tests/test_evidence_validation.py"
+      - "tests/test_attestation.py"
       - "tests/test_guard_review.py"
       - "tests/test_downloaders.py"
       - "tests/test_real_parquet_corpus.py"
@@ -39,7 +41,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: python -m pip install -e '.[api,parquet]'
+      - run: python -m pip install -e '.[api,parquet,attestation]'
       - run: python -m unittest discover -s tests -p 'test_omjb.py' -v
       - run: python -m unittest discover -s tests -p 'test_guard_review.py' -v
       - run: python -m unittest discover -s tests -p 'test_downloaders.py' -v
@@ -50,3 +52,4 @@ jobs:
       - run: python -m unittest discover -s tests -p 'test_mutations.py' -v
       - run: python -m unittest discover -s tests -p 'test_mutation_engine.py' -v
       - run: python -m unittest discover -s tests -p 'test_evidence_validation.py' -v
+      - run: python -m unittest discover -s tests -p 'test_attestation.py' -v

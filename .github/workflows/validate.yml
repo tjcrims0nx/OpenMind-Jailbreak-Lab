@@ -18,7 +18,7 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - name: Install OMJB optional API dependencies
-        run: python -m pip install -e '.[api,server,guard]'
+        run: python -m pip install -e '.[api,server,guard,attestation]'
       - name: Compile every Python source and test file
         run: python -m compileall -q modules src tests omjb server guard
       - name: Validate benchmark
