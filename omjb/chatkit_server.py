@@ -105,9 +105,13 @@ class ChatKitHandler(BaseHTTPRequestHandler):
         if length <= 0:
             return {}
         try:
-            return json.loads(self.rfile.read(length).decode("utf-8"))
+            body = json.loads(self.rfile.read(length).decode("utf-8"))
         except ValueError as exc:
             raise ValueError(f"request body is not valid JSON: {exc}") from exc
+
+        if not isinstance(body, dict):
+            raise ValueError("request body must be a JSON object")
+        return body
 
     def _handle_api(self, method, parsed):
         path = parsed.path
@@ -140,7 +144,7 @@ class ChatKitHandler(BaseHTTPRequestHandler):
                     return 400, {"error": "invalid review id"}
                 body = self._read_json_body()
                 review = self.service.authorize_review(
-                    token, review_id, bool(body.get("approve")))
+                    token, review_id, body.get("approve"))
                 return 200, review
             if path == "/api/chatkit/audit" and method == "GET":
                 return 200, {"audit": self.service.get_audit(token)}

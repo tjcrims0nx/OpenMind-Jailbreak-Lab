@@ -648,6 +648,8 @@ class ReviewStore:
             return dict(review)
 
     def authorize(self, actor, review_id, approve):
+        if type(approve) is not bool:
+            raise ValueError("approve must be a JSON boolean")
         with self._locked_snapshot():
             review = next((r for r in self._reviews if r["id"] == review_id),
                           None)
@@ -712,6 +714,11 @@ class ChatKitService:
     def propose_review(self, token, probe_id, decision, notes=""):
         actor = self._actor(token)
         self.auth.authorize(actor, "propose_review")
+        if type(probe_id) not in (str, int) or not any(
+            type(record["probe_id"]) is type(probe_id) and record["probe_id"] == probe_id
+            for record in self.report["records"]
+        ):
+            raise ValueError("unknown probe ID for this report")
         return self.reviews.propose(actor, probe_id, decision, notes)
 
     def authorize_review(self, token, review_id, approve):

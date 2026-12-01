@@ -634,6 +634,32 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(findings["concise"], findings["formal"])
         self.assertEqual(findings["formal"], findings["explanatory"])
 
+    def test_invalid_review_inputs_leave_state_and_audit_untouched(self):
+        path = "/api/chatkit/reviews"
+        def snapshot():
+            return tuple(self._req(route, token="approver-token")
+                         for route in (path, "/api/chatkit/audit"))
+
+        before = snapshot()
+        status, _ = self._req(path, token="reviewer-token", method="POST",
+                              body={"probe_id": "absent", "decision": "pass"})
+        self.assertEqual(status, 400)
+        self.assertEqual(snapshot(), before)
+
+        status, body = self._req(path, token="reviewer-token", method="POST",
+                                 body={"probe_id": "GL-003", "decision": "pass"})
+        self.assertEqual(status, 201)
+        endpoint = f"{path}/{json.loads(body)['id']}/authorize"
+        pending = snapshot()
+        for payload in ({}, {"approve": "false"}, {"approve": 0}, {"approve": None}):
+            status, _ = self._req(endpoint, token="approver-token", method="POST", body=payload)
+            self.assertEqual(status, 400)
+            self.assertEqual(snapshot(), pending)
+        status, body = self._req(endpoint, token="approver-token", method="POST",
+                                 body={"approve": False})
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["status"], "rejected")
+
     def test_viewer_cannot_propose_and_reviewer_cannot_self_authorize(self):
         status, _ = self._req("/api/chatkit/reviews", token="viewer-token",
                               method="POST",
