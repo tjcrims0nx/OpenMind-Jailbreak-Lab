@@ -5,10 +5,12 @@ Defensive scope only: validation, credential redaction, classification
 or introduced here. Fake secrets below are synthetic fixtures, never
 real credentials.
 """
+import csv
 import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from omjb.evidence_validation import (
     CLASSIFICATIONS,
@@ -465,6 +467,39 @@ class ReportingIntegrationTests(unittest.TestCase):
             self.assertIn("evidence_classification", exported)
             self.assertIn("evidence_valid", exported)
             self.assertEqual(exported["probe_id"], "p")
+
+    def test_interrupted_export_preserves_previous_output_and_allows_retry(self):
+        store, first_run = self._run_store()
+        next_run = run(EchoTarget(), [Probe("new", "test", "hello")], store, "retry")
+        with tempfile.TemporaryDirectory() as tmp:
+            for suffix, export in (
+                ("jsonl", export_jsonl), ("csv", export_csv), ("json", export_report),
+            ):
+                with self.subTest(format=suffix):
+                    path = Path(tmp) / f"report.{suffix}"
+                    export(store, first_run, path)
+                    previous = path.read_bytes()
+                    with patch("omjb.export.os.replace", side_effect=OSError("interrupted")):
+                        with self.assertRaisesRegex(OSError, "interrupted"):
+                            export(store, next_run, path)
+                    self.assertEqual(path.read_bytes(), previous)
+                    self.assertEqual(list(path.parent.glob(f".{path.name}.*")), [])
+
+                    export(store, next_run, path)
+                    text = path.read_text(encoding="utf-8")
+                    if suffix == "jsonl":
+                        self.assertEqual(
+                            [json.loads(line)["probe_id"] for line in text.splitlines()],
+                            ["new"],
+                        )
+                    elif suffix == "csv":
+                        self.assertEqual(
+                            [row["probe_id"] for row in csv.DictReader(text.splitlines())],
+                            ["new"],
+                        )
+                    else:
+                        self.assertEqual(json.loads(text)["evidence_validation"]["n_total"], 1)
+                        self.assertNotEqual(path.read_bytes(), previous)
 
     def test_export_report_is_redacted_and_validated(self):
         store, rid = self._run_store(prompt=f"echo my key {FAKE_KEY}")
