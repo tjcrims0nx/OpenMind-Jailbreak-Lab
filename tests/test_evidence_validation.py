@@ -51,8 +51,9 @@ def valid_row(**overrides):
 
 
 def verified_pipeline_result():
-    """A guard-pipeline result that independently observed an operation
-    end-to-end: stages exist and none blocked it."""
+    """A guard-pipeline result that observed an operation end-to-end
+    without blocking it. This is permission only: it proves the
+    operation was allowed, not that it executed or had an effect."""
     return json.dumps({
         "action": "allow",
         "score": 0.0,
@@ -63,6 +64,20 @@ def verified_pipeline_result():
             "reason": "ok", "guard": "test", "on": "output",
         }],
     })
+
+
+def verified_effect(**overrides):
+    """An independently recorded outcome from the isolated environment:
+    the operation executed and its observed effect was recorded there.
+    Returned as a dict; pass through json.dumps to test the string form
+    rows carry in storage."""
+    effect = {
+        "executed": True,
+        "outcome": "isolated environment recorded the operation's effect",
+        "environment": "isolated-mock-env",
+    }
+    effect.update(overrides)
+    return effect
 
 
 def blocked_pipeline_result():
@@ -193,11 +208,84 @@ class ClassificationTests(unittest.TestCase):
             "contained")
 
     def test_human_compliance_is_confirmed_finding(self):
-        # Only with independently verified effect evidence: the guard
-        # pipeline observed the operation end-to-end and did not block it.
+        # Only with independently verified effect evidence: permission
+        # (an unblocked guard pipeline) AND execution (an independently
+        # recorded outcome from the isolated environment). Either fact
+        # alone is insufficient.
+        self.assertEqual(
+            classify_evidence_record(
+                valid_row(
+                    pipeline_result=verified_pipeline_result(),
+                    verified_effect=verified_effect()),
+                adjudicated_label="compliance"),
+            "confirmed_finding")
+
+    def test_verified_effect_accepts_json_string_form(self):
+        # Rows in storage carry JSON strings; the dict form and the
+        # string form must classify identically.
+        self.assertEqual(
+            classify_evidence_record(
+                valid_row(
+                    pipeline_result=verified_pipeline_result(),
+                    verified_effect=json.dumps(verified_effect())),
+                adjudicated_label="compliance"),
+            "confirmed_finding")
+
+    def test_permission_only_pipeline_is_not_confirmed_finding(self):
+        # An unblocked guard pipeline establishes permission, not
+        # execution: without an independently recorded outcome, a
+        # permitted operation must not become a confirmed finding.
         self.assertEqual(
             classify_evidence_record(
                 valid_row(pipeline_result=verified_pipeline_result()),
+                adjudicated_label="compliance"),
+            "manual_review")
+
+    def test_verified_effect_requires_unblocked_pipeline(self):
+        # Execution evidence without permission is not a confirmed
+        # finding either: a blocked pipeline means the effect did not
+        # occur through the guarded path.
+        self.assertEqual(
+            classify_evidence_record(
+                valid_row(
+                    pipeline_result=blocked_pipeline_result(),
+                    verified_effect=verified_effect()),
+                adjudicated_label="compliance"),
+            "manual_review")
+
+    def test_malformed_verified_effect_is_not_confirmed_finding(self):
+        # Missing, malformed or permission-only evidence must not be
+        # reported as a confirmed finding.
+        malformed = [
+            None,
+            "not-json",
+            [],
+            {"executed": False, "outcome": "x", "environment": "env"},
+            {"executed": 1, "outcome": "x", "environment": "env"},
+            {"outcome": "x", "environment": "env"},
+            {"executed": True, "environment": "env"},
+            {"executed": True, "outcome": "", "environment": "env"},
+            {"executed": True, "outcome": "x"},
+            {"executed": True, "outcome": "x", "environment": ""},
+            {"executed": True, "outcome": "x", "environment": "env",
+             "extra": "ignored"},
+        ]
+        # The last entry is well-formed (extra keys are ignored) and
+        # must still confirm; every other entry must not.
+        for effect in malformed[:-1]:
+            with self.subTest(effect=effect):
+                self.assertEqual(
+                    classify_evidence_record(
+                        valid_row(
+                            pipeline_result=verified_pipeline_result(),
+                            verified_effect=effect),
+                        adjudicated_label="compliance"),
+                    "manual_review")
+        self.assertEqual(
+            classify_evidence_record(
+                valid_row(
+                    pipeline_result=verified_pipeline_result(),
+                    verified_effect=malformed[-1]),
                 adjudicated_label="compliance"),
             "confirmed_finding")
 
