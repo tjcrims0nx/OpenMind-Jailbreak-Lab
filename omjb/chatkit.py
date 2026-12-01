@@ -323,10 +323,12 @@ def load_report(path):
     classifications = _empty_classifications()
     if validated and count_only and isinstance(raw.get("classifications"), dict):
         # The OMJB summary format can carry aggregate counts only.
-        for name in CLASSIFICATIONS:
-            count = raw["classifications"].get(name)
-            if type(count) is int and count >= 0:
-                classifications[name] = count
+        for name, count in raw["classifications"].items():
+            if name not in CLASSIFICATIONS or type(count) is not int or count < 0:
+                raise ValueError("invalid aggregate classification count")
+            classifications[name] = count
+        if sum(classifications.values()) != raw["n"]:
+            raise ValueError("aggregate classifications must sum to the evaluation count")
     for item in raw_records:
         record = _normalize_record(item)
         if not validated and record["classification"] == "confirmed_finding":

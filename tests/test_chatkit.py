@@ -247,6 +247,14 @@ class LoadReportTests(unittest.TestCase):
                 for metric in ("evaluations", "confirmed_findings", "valid_records"):
                     self.assertEqual(metrics[metric], 0)
 
+    def test_count_only_report_rejects_inconsistent_classifications(self):
+        for counts in ({"confirmed_finding": 3}, {"pass": 1}, {"pass": True},
+                       {"pass": -1}, {"unknown": 2}):
+            payload = {"n": 2, "evidence_validation": {}, "classifications": counts}
+            with self.subTest(counts=counts), tempfile.TemporaryDirectory() as tmp:
+                with self.assertRaisesRegex(ValueError, "aggregate classification"):
+                    load_report(_write_report(tmp, payload))
+
     def test_count_only_validated_report_does_not_double_count_unscored(self):
         payload = _pr28_report()
         del payload["records"]
