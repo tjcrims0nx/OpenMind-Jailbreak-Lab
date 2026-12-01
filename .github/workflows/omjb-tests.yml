@@ -49,3 +49,4 @@ jobs:
       - run: python -m unittest discover -s tests -p 'test_async_provider_eval.py' -v
       - run: python -m unittest discover -s tests -p 'test_mutations.py' -v
       - run: python -m unittest discover -s tests -p 'test_mutation_engine.py' -v
+      - run: python -m unittest discover -s tests -p 'test_evidence_validation.py' -v
