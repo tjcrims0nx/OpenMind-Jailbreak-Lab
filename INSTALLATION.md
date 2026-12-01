@@ -678,9 +678,11 @@ python -m omjb.chatkit_server --report <report.json> --port 8901
 5. Manual review is two-person by design: a reviewer proposes a
    decision for a record, then a *different* approver authorizes (or
    rejects) it. The proposer cannot authorize their own review. Every
-   step is recorded in the audit history, stored next to the review
-   file (`<report>.reviews.json` and `<report>.reviews.json.audit.jsonl`
-   by default; override with `--reviews <path>`).
+   review change and its audit entry are committed together in
+   `<report>.reviews.json` (override with `--reviews <path>`). The next
+   successful review update imports existing review and JSONL audit data
+   into the shared snapshot. Use the console's audit endpoint for current
+   entries after migration.
 
 Security notes: the server refuses to start without tokens; there is
 no anonymous mode and no default credential. Credentials in a report

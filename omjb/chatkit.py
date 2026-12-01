@@ -495,31 +495,52 @@ class ChatKitAuth:
 class ReviewStore:
     """Manual reviews with independent authorization and an audit trail.
 
-    Reviews are stored as JSON in ``path``; the audit trail is an
-    append-only JSONL file at ``path`` with ``.audit.jsonl`` appended to
-    its name. A review starts ``pending_authorization`` and only becomes
+    Reviews and their append-only audit history share one atomic JSON
+    snapshot. An older review list and its JSONL audit file are imported
+    together on the next successful update. A review starts ``pending_authorization`` and only becomes
     ``authorized`` (or ``rejected``) when a *different* approver decides
     it — the proposer can never authorize their own proposal.
     """
 
     def __init__(self, path):
         self.path = Path(path)
-        self.audit_path = Path(str(path) + ".audit.jsonl")
+        self._legacy_audit_path = Path(str(path) + ".audit.jsonl")
         self._lock = threading.Lock()
         self._reviews = []
+        self._audit_history = []
         self._next_id = 1
         if self.path.exists():
             try:
                 data = json.loads(self.path.read_text(encoding="utf-8"))
-                if not isinstance(data, list):
-                    raise ValueError("expected a list of reviews")
-                ids = [review["id"] for review in data]
+                if isinstance(data, list):
+                    reviews = data
+                    history = []
+                    if self._legacy_audit_path.exists():
+                        history = [
+                            json.loads(line)
+                            for line in self._legacy_audit_path.read_text(encoding="utf-8").splitlines()
+                            if line.strip()
+                        ]
+                else:
+                    if data["version"] != 1:
+                        raise ValueError("unsupported review snapshot version")
+                    reviews = data["reviews"]
+                    history = data["audit"]
+                if not isinstance(reviews, list) or not isinstance(history, list):
+                    raise ValueError("invalid reviews or audit history")
+                if not all(isinstance(entry, dict) for entry in history):
+                    raise ValueError("invalid audit entry")
+                ids = [review["id"] for review in reviews]
                 self._next_id = max(ids, default=0) + 1
             except (ValueError, TypeError, KeyError) as exc:
                 raise ChatKitError(f"Invalid review snapshot: {self.path}") from exc
-            self._reviews = data
+            self._reviews = reviews
+            self._audit_history = history
+        elif self._legacy_audit_path.exists():
+            raise ChatKitError(f"Missing review snapshot: {self.path}")
 
-    def _save(self, reviews):
+    def _save(self, reviews, entry):
+        history = [*self._audit_history, entry]
         self.path.parent.mkdir(parents=True, exist_ok=True)
         temp_path = None
         try:
@@ -528,7 +549,7 @@ class ReviewStore:
                 prefix=f".{self.path.name}.", delete=False,
             ) as output:
                 temp_path = Path(output.name)
-                json.dump(reviews, output, indent=2)
+                json.dump({"version": 1, "reviews": reviews, "audit": history}, output, indent=2)
                 output.flush()
                 os.fsync(output.fileno())
             os.replace(temp_path, self.path)
@@ -536,8 +557,11 @@ class ReviewStore:
             if temp_path is not None:
                 temp_path.unlink(missing_ok=True)
 
-    def _audit(self, actor, action, review, result):
-        entry = {
+        self._reviews = reviews
+        self._audit_history = history
+
+    def _audit_entry(self, actor, action, review, result):
+        return {
             "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "actor": actor.get("actor"),
             "role": actor.get("role"),
@@ -547,9 +571,6 @@ class ReviewStore:
             "decision": review.get("decision"),
             "result": result,
         }
-        self.audit_path.parent.mkdir(parents=True, exist_ok=True)
-        with open(self.audit_path, "a", encoding="utf-8") as f:
-            f.write(json.dumps(entry) + "\n")
 
     def propose(self, actor, probe_id, decision, notes=""):
         with self._lock:
@@ -569,10 +590,9 @@ class ReviewStore:
                 "authorized_by": None,
             }
             reviews = [*self._reviews, review]
-            self._save(reviews)
-            self._reviews = reviews
+            entry = self._audit_entry(actor, "propose_review", review, review["status"])
+            self._save(reviews, entry)
             self._next_id += 1
-            self._audit(actor, "propose_review", review, "pending_authorization")
             return dict(review)
 
     def authorize(self, actor, review_id, approve):
@@ -591,9 +611,8 @@ class ReviewStore:
             updated = dict(review, status="authorized" if approve else "rejected",
                            authorized_by=actor.get("actor"))
             reviews = [updated if item is review else item for item in self._reviews]
-            self._save(reviews)
-            self._reviews = reviews
-            self._audit(actor, "authorize_review", updated, updated["status"])
+            entry = self._audit_entry(actor, "authorize_review", updated, updated["status"])
+            self._save(reviews, entry)
             return dict(updated)
 
     def list_reviews(self):
@@ -602,14 +621,7 @@ class ReviewStore:
 
     def audit_entries(self):
         with self._lock:
-            if not self.audit_path.exists():
-                return []
-            entries = []
-            for line in self.audit_path.read_text(encoding="utf-8").splitlines():
-                line = line.strip()
-                if line:
-                    entries.append(json.loads(line))
-            return entries
+            return [dict(entry) for entry in self._audit_history]
 
 
 class ChatKitService:

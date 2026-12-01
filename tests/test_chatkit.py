@@ -317,6 +317,47 @@ class AuthAndReviewTests(unittest.TestCase):
         new_review = reopened.propose(reviewer, "mock-new", "pass")
         self.assertEqual(new_review["id"], pending["id"] + 1)
 
+    def test_restart_after_commit_preserves_review_and_audit_together(self):
+        reviewer = self.auth.authenticate("reviewer-token")
+        approver = self.auth.authenticate("approver-token")
+        review = self.store.propose(reviewer, "mock-pending", "pass")
+        replace = os.replace
+
+        def replace_then_interrupt(source, destination):
+            replace(source, destination)
+            raise KeyboardInterrupt
+
+        with patch("omjb.chatkit.os.replace", side_effect=replace_then_interrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                self.store.authorize(approver, review["id"], True)
+
+        reopened = ReviewStore(self.store.path)
+        self.assertEqual(reopened.list_reviews()[0]["status"], "authorized")
+        self.assertEqual(
+            [entry["result"] for entry in reopened.audit_entries()],
+            ["pending_authorization", "authorized"],
+        )
+
+    def test_legacy_review_and_audit_migrate_together(self):
+        reviewer = self.auth.authenticate("reviewer-token")
+        approver = self.auth.authenticate("approver-token")
+        review = self.store.propose(reviewer, "mock-legacy", "pass")
+        previous = self.store.audit_entries()[0]
+        legacy_audit = self.store.path.with_suffix(".json.audit.jsonl")
+        legacy_audit.write_text(json.dumps(previous) + "\n", encoding="utf-8")
+        self.store.path.write_text(json.dumps([review]), encoding="utf-8")
+
+        legacy = ReviewStore(self.store.path)
+        self.assertEqual(legacy.audit_entries(), [previous])
+        legacy.authorize(approver, review["id"], True)
+
+        reopened = ReviewStore(self.store.path)
+        self.assertEqual(reopened.list_reviews()[0]["status"], "authorized")
+        self.assertEqual(reopened.audit_entries()[0], previous)
+        self.assertEqual(len(reopened.audit_entries()), 2)
+        self.assertEqual(legacy_audit.read_text(encoding="utf-8"),
+                         json.dumps(previous) + "\n")
+
     def test_corrupt_snapshot_is_not_silently_discarded(self):
         self.store.path.write_text('[{"id":', encoding="utf-8")
         with self.assertRaisesRegex(ChatKitError, "Invalid review snapshot"):
