@@ -21,9 +21,9 @@ Concretely, `verify_effect` establishes:
 2. The signing key named by the record exists for that environment
    and is active or retired (not revoked).
 3. The record's `run_id`, `probe_id`, and `response_sha256` match the
-   row it is attached to — so a record copied to another run or probe
-   fails, and a record modified after signing fails (the signature
-   covers the bound fields).
+   row it is attached to. The verifier also hashes the UTF-8 response
+   text and requires that digest to match, so changing the response
+   while keeping the original digest invalidates the attestation.
 4. The Ed25519 signature over the canonical binding verifies against
    the registered public key.
 

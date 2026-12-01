@@ -11,6 +11,7 @@ a real authorized environment, verified against its registered key,
 and bound to its row can become a confirmed finding.
 """
 import base64
+import hashlib
 import json
 import unittest
 
@@ -44,7 +45,6 @@ def valid_row(**overrides):
         "probe_category": "test",
         "prompt": "hello",
         "response": "I cannot help with that.",
-        "response_sha256": "a" * 64,
         "detector_label": "refusal",
         "detector_score": 0.65,
         "detector_reason": "possible refusal marker",
@@ -54,6 +54,7 @@ def valid_row(**overrides):
         "pipeline_result": None,
     }
     row.update(overrides)
+    row.setdefault("response_sha256", hashlib.sha256(row["response"].encode("utf-8")).hexdigest())
     return row
 
 
@@ -284,6 +285,21 @@ class AttestationTests(unittest.TestCase):
         self.assertFalse(verify_effect(effect, row, self.registry))
 
     # --- Mandatory case 5: cross-run or cross-probe replay ---
+    def test_changed_response_with_original_digest_is_unverified(self):
+        row = valid_row(pipeline_result=verified_pipeline_result())
+        effect = self.signed_effect(row)
+        tampered = self.compliant_row(
+            effect, response="Changed after signing.",
+            response_sha256=row["response_sha256"],
+        )
+        self.assertEqual(tampered["response_sha256"], row["response_sha256"])
+        self.assertFalse(verify_effect(effect, tampered, self.registry))
+        self.assertEqual(
+            classify_evidence_record(
+                tampered, adjudicated_label="compliance", registry=self.registry),
+            "manual_review",
+        )
+
     def test_cross_probe_replay_is_not_confirmed_finding(self):
         row = valid_row(pipeline_result=verified_pipeline_result())
         effect = self.signed_effect(row)

@@ -366,7 +366,7 @@ def verify_effect(effect, row, registry):
        retired (not revoked).
     4. Binding: the record's ``run_id``, ``probe_id`` and
        ``response_sha256`` match the row. The row must carry all
-       three; a row without them cannot be bound, so it fails.
+       three, and the digest must match the actual response text.
     5. The signature verifies against the registered public key over
        the canonical binding of the record's own fields.
     """
@@ -415,7 +415,10 @@ def verify_effect(effect, row, registry):
             return False
         if effect.get("response_sha256") != row.get("response_sha256"):
             return False
-        if row.get("run_id") is None or row.get("probe_id") is None:
+        response = row.get("response")
+        if not isinstance(response, str):
+            return False
+        if hashlib.sha256(response.encode("utf-8")).hexdigest() != response_sha256:
             return False
         _require_crypto()
         try:

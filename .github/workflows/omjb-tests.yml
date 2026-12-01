@@ -1,7 +1,7 @@
 name: OMJB tests
 on:
   pull_request:
-    branches: [main, feat/async-provider-evaluation]
+    branches: [main, feat/async-provider-evaluation, feature/evidence-validator-reporting, defensive/effect-attestation]
     paths:
       - "omjb/**"
       - "tests/test_omjb.py"
