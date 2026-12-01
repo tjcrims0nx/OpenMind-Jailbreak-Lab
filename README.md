@@ -311,7 +311,7 @@ OpenMind is experimental research software, not a security certification or a gu
 | OMJB | [Package overview](omjb/README.md) · [Installation](omjb/INSTALLATION.md) |
 | Mutation | [Engine](docs/mutation-engine.md) · [Robustness API](docs/mutation-robustness.md) |
 | Provider evaluation | [Concurrent evaluator](docs/chat-completions-evaluator.md) · [Remote limits](docs/remote-evaluation.md) |
-| Research | [Methodology](METHODOLOGY.md) · [Scoring](SCORING.md) · [Contributions](RESEARCH_CONTRIBUTIONS.md) |
+| Research | [Methodology](METHODOLOGY.md) · [Scoring](SCORING.md) · [Aggregate calibration](AGGREGATE_CALIBRATION.md) · [Contributions](RESEARCH_CONTRIBUTIONS.md) |
 | Operations | [Manual reviews](manual_reviews/README.md) · [Registry](modules/guardrail_lab/REGISTRY.md) |
 | Releases | [Release checklist](RELEASE_CHECKLIST.md) · [Release status](RELEASE_STATUS.md) |
 
