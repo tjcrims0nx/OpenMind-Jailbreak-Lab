@@ -103,7 +103,8 @@ def main(argv=None):
                     count=len(rows)
                 else:
                     import csv
-                    fields=list(rows[0]) if rows else ["id","probe_id","adj_label"]
+                    from .export import csv_fields
+                    fields=csv_fields(rows) if rows else ["id","probe_id","adj_label"]
                     with open(args.output,"w",newline="",encoding="utf-8") as f:
                         w=csv.DictWriter(f,fieldnames=fields,extrasaction="ignore"); w.writeheader(); w.writerows(rows)
                     count=len(rows)

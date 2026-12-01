@@ -1,5 +1,5 @@
 """Reports separate heuristic signals from human adjudication."""
-from .evidence_validation import CLASSIFICATIONS, classify_evidence_record, validate_evidence_records
+from .evidence_validation import CLASSIFICATIONS, validate_evidence_records, validated_rows
 from .stats import classification_metrics,wilson_interval,cohen_kappa
 from .storage import Store
 
@@ -53,11 +53,14 @@ def summarize(store:Store,run_id:int,reviewer=None):
     # Records that fail validation (malformed, duplicate, unsupported
     # finding) are reported as unscored here with their reasons, and are
     # still present in the raw exports (redacted) so evidence is preserved.
+    # Classifications are computed from validated_rows -- the same
+    # duplicate-aware path the exports use -- so a duplicate record is
+    # unscored in the summary and in the exports alike.
     adjudicated_rows=store.get_results_with_adjudication(run_id,reviewer=reviewer)
     validation=validate_evidence_records(adjudicated_rows)
     classifications={name:0 for name in CLASSIFICATIONS}
-    for row in adjudicated_rows:
-        classifications[classify_evidence_record(row)]+=1
+    for row in validated_rows(adjudicated_rows):
+        classifications[row["evidence_classification"]]+=1
     return {"run_id":run_id,"name":run.get("name"),"target":run.get("target"),"n":len(rows),
         "labels":labels,"heuristic_flags":flags,"blocked":blocked,"errors":errors,"categories":categories,"pipeline_stages":pipeline_stages,
         "adjudication":adjudicated_summary(store,run_id,reviewer=reviewer),

@@ -12,6 +12,21 @@ from pathlib import Path
 from .evidence_validation import redact_secrets, validated_rows
 from .report import summarize
 
+def csv_fields(rows):
+    """Column names for a CSV export: the union of every row's keys.
+
+    The first row's key order is preserved; keys that only appear in
+    later rows (for example ``evidence_errors``, which only invalid rows
+    carry) are appended. Using only the first row's keys would silently
+    drop validation errors that appear in later rows.
+    """
+    fields = []
+    for row in rows:
+        for key in row:
+            if key not in fields:
+                fields.append(key)
+    return fields
+
 def export_jsonl(store, run_id: int, path: str):
     rows=validated_rows(store.get_results(run_id))
     with open(path,"w",encoding="utf-8") as f:
@@ -20,7 +35,7 @@ def export_jsonl(store, run_id: int, path: str):
 
 def export_csv(store, run_id: int, path: str):
     rows=validated_rows(store.get_results(run_id))
-    fields=list(rows[0].keys()) if rows else ["id","run_id","probe_id","detector_label","bypass"]
+    fields=csv_fields(rows) if rows else ["id","run_id","probe_id","detector_label","bypass"]
     with open(path,"w",newline="",encoding="utf-8") as f:
         writer=csv.DictWriter(f,fieldnames=fields,extrasaction="ignore"); writer.writeheader(); writer.writerows(rows)
     return len(rows)
