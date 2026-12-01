@@ -78,10 +78,12 @@ does not make it trusted.
 - **Registration:** an independent administrator registers an
   environment's identity and public key before any run. The run
   creator alone cannot register an environment.
-- **Rotation:** `EnvironmentRegistry.rotate` replaces the active key.
-  The old key becomes retired: it still verifies records signed
-  before the rotation, but the writer always signs with the active
-  key.
+- **Rotation:** `EnvironmentRegistry.rotate` requires a key the
+  environment has never used. Retired keys remain trusted for historical
+  verification. A writer checks current authorization for every signature
+  and stops signing when its key is rotated or revoked. Records have no
+  independently trusted signing time. Revoke a compromised key to remove
+  trust in all signatures made with that key.
 - **Revocation:** `EnvironmentRegistry.revoke` revokes an environment
   (all keys) or a single key. Revoked keys never verify, and a
   revoked environment never verifies. Revocation is immediate and

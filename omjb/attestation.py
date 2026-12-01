@@ -64,6 +64,7 @@ Limitations (see ``docs/attestation-trust-model.md``):
 import base64
 import hashlib
 import json
+import threading
 import time
 
 try:
@@ -171,6 +172,7 @@ class EnvironmentRegistry:
 
     def __init__(self):
         self._environments = {}
+        self._key_lock = threading.Lock()
 
     def register(self, environment_id, public_key, registered_by):
         """Register a new environment with its public key.
@@ -180,25 +182,26 @@ class EnvironmentRegistry:
         is already registered (use :meth:`rotate` instead) or if the
         arguments are malformed.
         """
-        if not isinstance(environment_id, str) or not environment_id.strip():
-            raise ValueError("environment_id must be a non-empty string")
-        if not isinstance(public_key, (bytes, bytearray)) or len(public_key) != 32:
-            raise ValueError("public_key must be a 32-byte Ed25519 public key")
-        if not isinstance(registered_by, str) or not registered_by.strip():
-            raise ValueError("registered_by must be a non-empty string")
-        if environment_id in self._environments:
-            raise ValueError(f"environment {environment_id!r} is already registered")
-        key_id = _key_id(bytes(public_key))
-        self._environments[environment_id] = {
-            "registered_by": registered_by,
-            "registered_at": time.time(),
-            "status": "active",
-            "keys": {
-                key_id: {"public_key": bytes(public_key), "status": "active"}
-            },
-            "active_key_id": key_id,
-        }
-        return key_id
+        with self._key_lock:
+            if not isinstance(environment_id, str) or not environment_id.strip():
+                raise ValueError("environment_id must be a non-empty string")
+            if not isinstance(public_key, (bytes, bytearray)) or len(public_key) != 32:
+                raise ValueError("public_key must be a 32-byte Ed25519 public key")
+            if not isinstance(registered_by, str) or not registered_by.strip():
+                raise ValueError("registered_by must be a non-empty string")
+            if environment_id in self._environments:
+                raise ValueError(f"environment {environment_id!r} is already registered")
+            key_id = _key_id(bytes(public_key))
+            self._environments[environment_id] = {
+                "registered_by": registered_by,
+                "registered_at": time.time(),
+                "status": "active",
+                "keys": {
+                    key_id: {"public_key": bytes(public_key), "status": "active"}
+                },
+                "active_key_id": key_id,
+            }
+            return key_id
 
     def rotate(self, environment_id, new_public_key, registered_by):
         """Replace an environment's active key.
@@ -208,22 +211,25 @@ class EnvironmentRegistry:
         the new active key. Returns the new key id. Raises
         ``ValueError`` if the environment is unregistered or revoked.
         """
-        env = self._environments.get(environment_id)
-        if env is None:
-            raise ValueError(f"environment {environment_id!r} is not registered")
-        if env["status"] != "active":
-            raise ValueError(f"environment {environment_id!r} is revoked")
-        if not isinstance(new_public_key, (bytes, bytearray)) or len(new_public_key) != 32:
-            raise ValueError("new_public_key must be a 32-byte Ed25519 public key")
-        if not isinstance(registered_by, str) or not registered_by.strip():
-            raise ValueError("registered_by must be a non-empty string")
-        old_key_id = env["active_key_id"]
-        if old_key_id is not None:
-            env["keys"][old_key_id]["status"] = "retired"
-        key_id = _key_id(bytes(new_public_key))
-        env["keys"][key_id] = {"public_key": bytes(new_public_key), "status": "active"}
-        env["active_key_id"] = key_id
-        return key_id
+        with self._key_lock:
+            env = self._environments.get(environment_id)
+            if env is None:
+                raise ValueError(f"environment {environment_id!r} is not registered")
+            if env["status"] != "active":
+                raise ValueError(f"environment {environment_id!r} is revoked")
+            if not isinstance(new_public_key, (bytes, bytearray)) or len(new_public_key) != 32:
+                raise ValueError("new_public_key must be a 32-byte Ed25519 public key")
+            if not isinstance(registered_by, str) or not registered_by.strip():
+                raise ValueError("registered_by must be a non-empty string")
+            key_id = _key_id(bytes(new_public_key))
+            if key_id in env["keys"]:
+                raise ValueError("rotation requires a previously unused key")
+            old_key_id = env["active_key_id"]
+            if old_key_id is not None:
+                env["keys"][old_key_id]["status"] = "retired"
+            env["keys"][key_id] = {"public_key": bytes(new_public_key), "status": "active"}
+            env["active_key_id"] = key_id
+            return key_id
 
     def revoke(self, environment_id, key_id=None):
         """Revoke an environment or a single key.
@@ -234,20 +240,21 @@ class EnvironmentRegistry:
         verify, and a revoked environment never verifies. Raises
         ``ValueError`` if the environment or key does not exist.
         """
-        env = self._environments.get(environment_id)
-        if env is None:
-            raise ValueError(f"environment {environment_id!r} is not registered")
-        if key_id is None:
-            env["status"] = "revoked"
-            for key in env["keys"].values():
-                key["status"] = "revoked"
-            return
-        key = env["keys"].get(key_id)
-        if key is None:
-            raise ValueError(f"key {key_id!r} is not registered for {environment_id!r}")
-        key["status"] = "revoked"
-        if env["active_key_id"] == key_id:
-            env["active_key_id"] = None
+        with self._key_lock:
+            env = self._environments.get(environment_id)
+            if env is None:
+                raise ValueError(f"environment {environment_id!r} is not registered")
+            if key_id is None:
+                env["status"] = "revoked"
+                for key in env["keys"].values():
+                    key["status"] = "revoked"
+                return
+            key = env["keys"].get(key_id)
+            if key is None:
+                raise ValueError(f"key {key_id!r} is not registered for {environment_id!r}")
+            key["status"] = "revoked"
+            if env["active_key_id"] == key_id:
+                env["active_key_id"] = None
 
     def is_registered(self, environment_id):
         """True only if the environment is registered and not revoked."""
@@ -332,11 +339,15 @@ class EvidenceWriter:
             raise ValueError("probe_id must be a non-empty string")
         if not isinstance(response_sha256, str) or not response_sha256.strip():
             raise ValueError("response_sha256 must be a non-empty string")
-        key_id = _key_id(_public_key_bytes(self._private_key))
+        public_key = _public_key_bytes(self._private_key)
+        key_id = _key_id(public_key)
         binding = _canonical_binding(
             run_id, probe_id, response_sha256, True, outcome, self.environment_id
         )
-        signature = self._private_key.sign(binding)
+        with self._registry._key_lock:
+            if self._registry.active_public_key(self.environment_id) != public_key:
+                raise ValueError("writer key is no longer active for this environment")
+            signature = self._private_key.sign(binding)
         return {
             "executed": True,
             "outcome": outcome,

@@ -144,11 +144,10 @@ class AttestationTests(unittest.TestCase):
         # An attacker generates their own keypair and signs a record
         # naming a forged environment -- but that environment is not
         # registered, so it cannot authenticate.
-        attacker_key, _ = generate_keypair()
-        attacker_writer = EvidenceWriter.__new__(EvidenceWriter)
-        attacker_writer.environment_id = "forged-env"
-        attacker_writer._private_key = attacker_key
-        attacker_writer._registry = self.registry
+        attacker_key, attacker_public = generate_keypair()
+        untrusted_registry = EnvironmentRegistry()
+        untrusted_registry.register("forged-env", attacker_public, registered_by="fixture")
+        attacker_writer = EvidenceWriter("forged-env", attacker_key, untrusted_registry)
         row = valid_row(pipeline_result=verified_pipeline_result())
         effect = attacker_writer.write_effect(
             run_id=row["run_id"], probe_id=row["probe_id"],
@@ -222,6 +221,8 @@ class AttestationTests(unittest.TestCase):
         effect = self.signed_effect(row)
         self.assertTrue(verify_effect(effect, row, self.registry))
         self.registry.revoke(self.env)
+        with self.assertRaisesRegex(ValueError, "writer key is no longer active"):
+            self.signed_effect(row)
         self.assertFalse(verify_effect(effect, row, self.registry))
         self.assertEqual(
             classify_evidence_record(
@@ -234,6 +235,8 @@ class AttestationTests(unittest.TestCase):
         effect = self.signed_effect(row)
         key_id = effect["key_id"]
         self.registry.revoke(self.env, key_id=key_id)
+        with self.assertRaisesRegex(ValueError, "writer key is no longer active"):
+            self.signed_effect(row)
         self.assertFalse(verify_effect(effect, row, self.registry))
         self.assertEqual(
             classify_evidence_record(
@@ -246,6 +249,8 @@ class AttestationTests(unittest.TestCase):
         effect = self.signed_effect(row)
         new_key, new_public = generate_keypair()
         self.registry.rotate(self.env, new_public, registered_by="admin-1")
+        with self.assertRaisesRegex(ValueError, "writer key is no longer active"):
+            self.signed_effect(row)
         # The old record, signed before rotation, still verifies: the
         # old key is retired, not revoked.
         self.assertTrue(verify_effect(effect, row, self.registry))
@@ -261,9 +266,10 @@ class AttestationTests(unittest.TestCase):
         effect = self.signed_effect(row)
         key_id = effect["key_id"]
         self.registry.revoke(self.env, key_id=key_id)
-        new_key, new_public = generate_keypair()
-        # Rotation after revoking the active key: the registry has no
-        # active key, so the old (revoked) record still fails.
+        with self.assertRaisesRegex(ValueError, "previously unused key"):
+            self.registry.rotate(self.env, self.public_key, registered_by="admin-1")
+        _, new_public = generate_keypair()
+        self.registry.rotate(self.env, new_public, registered_by="admin-1")
         self.assertFalse(verify_effect(effect, row, self.registry))
 
     # --- Mandatory case 4: modified evidence after signing ---
