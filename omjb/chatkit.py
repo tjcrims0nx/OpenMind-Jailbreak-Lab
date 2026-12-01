@@ -303,13 +303,14 @@ def load_report(path):
 
     records = []
     raw = redact_secrets(raw)
+    count_only = "records" not in raw and "results" not in raw
     if isinstance(raw.get("records"), list):
         raw_records = raw["records"]
         source = "omjb-report"
     elif isinstance(raw.get("results"), list):
         raw_records = raw["results"]
         source = "guardrail-lab"
-    elif isinstance(raw.get("n"), int):
+    elif count_only and type(raw.get("n")) is int and raw["n"] >= 0:
         # Legacy count-only report (omjb.report.summarize on main): it
         # carries aggregate counts but no per-record evidence. The
         # dashboard can only show those counts, all unscored.
@@ -320,7 +321,7 @@ def load_report(path):
 
     validated = isinstance(raw.get("evidence_validation"), dict)
     classifications = _empty_classifications()
-    if validated and not raw_records and isinstance(raw.get("classifications"), dict):
+    if validated and count_only and isinstance(raw.get("classifications"), dict):
         # The OMJB summary format can carry aggregate counts only.
         for name in CLASSIFICATIONS:
             count = raw["classifications"].get(name)
@@ -332,14 +333,14 @@ def load_report(path):
             record["classification"] = "manual_review"
         records.append(record)
         classifications[record["classification"]] += 1
-    if not raw_records and not any(classifications.values()):
+    if count_only and not any(classifications.values()):
         count = raw.get("n")
         if type(count) is int and count >= 0:
             classifications["unscored"] = count
 
     validation = raw.get("evidence_validation") or {}
     if validated:
-        if records:
+        if not count_only:
             total = len(records)
             valid = sum(record["evidence_valid"] is True for record in records)
         else:

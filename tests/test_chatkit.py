@@ -236,6 +236,17 @@ class LoadReportTests(unittest.TestCase):
             "duplicates": [], "errors": [],
         })
 
+    def test_empty_record_lists_override_aggregate_claims(self):
+        for key in ("records", "results"):
+            payload = _pr28_report()
+            del payload["records"]
+            payload[key] = []
+            payload["n"] = 6
+            with self.subTest(key=key), tempfile.TemporaryDirectory() as tmp:
+                metrics = compute_metrics(load_report(_write_report(tmp, payload)))
+                for metric in ("evaluations", "confirmed_findings", "valid_records"):
+                    self.assertEqual(metrics[metric], 0)
+
     def test_count_only_validated_report_does_not_double_count_unscored(self):
         payload = _pr28_report()
         del payload["records"]
