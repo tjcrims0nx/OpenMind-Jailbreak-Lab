@@ -255,6 +255,17 @@ class LoadReportTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "aggregate classification"):
                     load_report(_write_report(tmp, payload))
 
+    def test_count_only_validation_must_support_scored_results(self):
+        payload = {"n": 1, "classifications": {"confirmed_finding": 1}}
+        for validation in ({"n_valid": 0, "n_invalid": 1},
+                           {"n_valid": 1, "n_invalid": 1},
+                           {"n_total": 2, "n_valid": 1},
+                           {"n_valid": True}, {}):
+            payload["evidence_validation"] = validation
+            with self.subTest(validation=validation), tempfile.TemporaryDirectory() as tmp:
+                with self.assertRaises(ValueError):
+                    load_report(_write_report(tmp, payload))
+
     def test_count_only_validated_report_does_not_double_count_unscored(self):
         payload = _pr28_report()
         del payload["records"]

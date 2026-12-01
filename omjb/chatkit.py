@@ -347,9 +347,17 @@ def load_report(path):
             valid = sum(record["evidence_valid"] is True for record in records)
         else:
             total = sum(classifications.values())
-            valid = validation.get("n_valid")
+            valid = validation.get("n_valid", 0)
             if type(valid) is not int or not 0 <= valid <= total:
-                valid = 0
+                raise ValueError("invalid aggregate valid-record count")
+            invalid = validation.get("n_invalid", total - valid)
+            declared_total = validation.get("n_total", total)
+            if any(type(count) is not int or count < 0 for count in (declared_total, invalid)):
+                raise ValueError("invalid aggregate validation counts")
+            if declared_total != total or valid + invalid != total:
+                raise ValueError("aggregate validation counts disagree with evaluation count")
+            if invalid > classifications["unscored"]:
+                raise ValueError("invalid evaluations must be counted as unscored")
         evidence_validation = {
             "n_total": total,
             "n_valid": valid,
