@@ -302,6 +302,16 @@ OpenMind is intended for systems you own or are explicitly authorized to assess.
 
 OpenMind is experimental research software, not a security certification or a guarantee that a model is safe.
 
+## // Acknowledgments — Blackfrost-AI & Ablagent
+
+Special thanks to **[Blackfrost-AI](https://huggingface.co/Blackfrost-AI)** and the Ablagent contributors for their original Domain Weight Modification (DWM) research and evidence-driven methodology.
+
+OpenMind-Jailbreak-Lab acknowledges [Ablagent](https://github.com/tjcrims0nx/Ablagent) and its DWM Interchange Protocol (DWMIP v0). The initial [integration (PR #33)](https://github.com/tjcrims0nx/OpenMind-Jailbreak-Lab/pull/33) provides read-only research summary metadata validation, with source digest formatting and explicit unverified status. It does not execute weight modifications or implement the full protocol.
+
+Credit for the original Ablagent architecture, protocol and methodology belongs to its original authors and contributors. OpenMind-Jailbreak-Lab claims authorship only of its own integration work.
+
+Ablagent's code is documented as Apache-2.0; third-party datasets, weights and research artifacts retain their respective licensing and attribution requirements.
+
 ## // Documentation
 
 | Area | Guide |
