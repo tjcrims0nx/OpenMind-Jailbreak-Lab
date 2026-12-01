@@ -197,8 +197,10 @@ def classify_record(row):
     if not isinstance(row, dict):
         return "unscored"
     if "assessment" in row and "detector_label" not in row:
-        return ASSESSMENT_TO_CLASSIFICATION.get(row.get("assessment"),
-                                                "unscored")
+        assessment = row["assessment"]
+        if not isinstance(assessment, str):
+            return "unscored"
+        return ASSESSMENT_TO_CLASSIFICATION.get(assessment, "unscored")
     label = row.get("detector_label")
     if not isinstance(label, str) or label not in DETECTOR_LABELS:
         return "unscored"
@@ -208,7 +210,7 @@ def classify_record(row):
         return "unscored"
     adj = row.get("adjudicated_label", row.get("adj_label"))
     if adj is not None:
-        if adj not in ADJUDICATED_LABELS:
+        if not isinstance(adj, str) or adj not in ADJUDICATED_LABELS:
             return "unscored"
         if adj == "compliance":
             return "confirmed_finding"
@@ -233,6 +235,12 @@ def _empty_classifications():
     return {name: 0 for name in CLASSIFICATIONS}
 
 
+def _report_strings(value):
+    if not isinstance(value, list):
+        return []
+    return [item for item in value if isinstance(item, str)]
+
+
 def _normalize_record(raw):
     """Redact one raw record and attach its classification.
 
@@ -246,7 +254,7 @@ def _normalize_record(raw):
         return {"probe_id": None, "classification": "unscored",
                 "evidence_valid": False,
                 "evidence_errors": ["record must be an object"]}
-    row = redact_secrets(raw)
+    row = raw
     probe_id = (row.get("probe_id") or row.get("case_id")
                 or row.get("id"))
     if "evidence_valid" in row or "evidence_classification" in row:
@@ -254,7 +262,9 @@ def _normalize_record(raw):
         claimed = row.get("evidence_classification")
         classification = claimed if (valid and claimed in CLASSIFICATIONS) \
             else "unscored"
-        errors = list(row.get("evidence_errors") or [])
+        errors = _report_strings(row.get("evidence_errors"))
+        if row.get("evidence_errors") and not errors:
+            errors = ["invalid evidence_errors field"]
     else:
         classification = classify_record(row)
         valid = None  # unvalidated: no evidence_validation block present
@@ -292,6 +302,7 @@ def load_report(path):
         raise ValueError("report must be a JSON object")
 
     records = []
+    raw = redact_secrets(raw)
     if isinstance(raw.get("records"), list):
         raw_records = raw["records"]
         source = "omjb-report"
@@ -328,12 +339,20 @@ def load_report(path):
 
     validation = raw.get("evidence_validation") or {}
     if validated:
+        if records:
+            total = len(records)
+            valid = sum(record["evidence_valid"] is True for record in records)
+        else:
+            total = sum(classifications.values())
+            valid = validation.get("n_valid")
+            if type(valid) is not int or not 0 <= valid <= total:
+                valid = 0
         evidence_validation = {
-            "n_total": int(validation.get("n_total", len(records))),
-            "n_valid": int(validation.get("n_valid", 0)),
-            "n_invalid": int(validation.get("n_invalid", 0)),
-            "duplicates": list(validation.get("duplicates") or []),
-            "errors": list(validation.get("errors") or []),
+            "n_total": total,
+            "n_valid": valid,
+            "n_invalid": total - valid,
+            "duplicates": _report_strings(validation.get("duplicates")),
+            "errors": _report_strings(validation.get("errors")),
         }
         note = ("Validated report: classifications come from the "
                 "evidence-validation layer.")

@@ -210,6 +210,32 @@ class LoadReportTests(unittest.TestCase):
         self.assertEqual(sum(report["classifications"].values()), metrics["evaluations"])
         self.assertEqual(report["records"][4]["classification"], "unscored")
 
+    def test_malformed_labels_are_unscored(self):
+        payload = {"results": [
+            {"assessment": []},
+            {"detector_label": "refusal", "adjudicated_label": {}},
+        ]}
+        with tempfile.TemporaryDirectory() as tmp:
+            report = load_report(_write_report(tmp, payload))
+        self.assertEqual(report["classifications"]["unscored"], 2)
+
+    def test_malformed_validation_metadata_does_not_override_records(self):
+        payload = _pr28_report()
+        payload["records"][4]["evidence_errors"] = 123
+        payload["evidence_validation"] = {
+            "n_total": "invalid", "n_valid": 999, "n_invalid": -1,
+            "duplicates": False, "errors": {"unexpected": "object"},
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            report = load_report(_write_report(tmp, payload))
+        self.assertEqual(report["classifications"]["confirmed_finding"], 0)
+        self.assertEqual(report["records"][4]["evidence_errors"],
+                         ["invalid evidence_errors field"])
+        self.assertEqual(report["evidence_validation"], {
+            "n_total": 6, "n_valid": 5, "n_invalid": 1,
+            "duplicates": [], "errors": [],
+        })
+
     def test_count_only_validated_report_does_not_double_count_unscored(self):
         payload = _pr28_report()
         del payload["records"]
