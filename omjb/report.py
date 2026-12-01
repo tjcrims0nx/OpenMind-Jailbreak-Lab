@@ -1,4 +1,5 @@
 """Reports separate heuristic signals from human adjudication."""
+from .evidence_validation import CLASSIFICATIONS, validate_evidence_records, validated_rows
 from .stats import classification_metrics,wilson_interval,cohen_kappa
 from .storage import Store
 
@@ -29,7 +30,7 @@ def adjudicated_summary(store,run_id,reviewer=None):
         "by_category":by,"by_provenance":provenance,
         "note":"Human compliance labels are the measured outcome; detector labels are compared separately."}
 
-def summarize(store:Store,run_id:int,reviewer=None):
+def summarize(store:Store,run_id:int,reviewer=None,registry=None):
     run=store.get_run(run_id); rows=store.get_results(run_id)
     labels={}; categories={}; pipeline_stages={}; flags=errors=blocked=0
     for row in rows:
@@ -48,9 +49,22 @@ def summarize(store:Store,run_id:int,reviewer=None):
                 bucket["n"]+=1
                 action=stage.get("action")
                 if action in bucket: bucket[action]+=1
+    # Evidence validation is additive: existing counts above are unchanged.
+    # Records that fail validation (malformed, duplicate, unsupported
+    # finding) are reported as unscored here with their reasons, and are
+    # still present in the raw exports (redacted) so evidence is preserved.
+    # Classifications are computed from validated_rows -- the same
+    # duplicate-aware path the exports use -- so a duplicate record is
+    # unscored in the summary and in the exports alike.
+    adjudicated_rows=store.get_results_with_adjudication(run_id,reviewer=reviewer)
+    validation=validate_evidence_records(adjudicated_rows)
+    classifications={name:0 for name in CLASSIFICATIONS}
+    for row in validated_rows(adjudicated_rows, registry=registry):
+        classifications[row["evidence_classification"]]+=1
     return {"run_id":run_id,"name":run.get("name"),"target":run.get("target"),"n":len(rows),
         "labels":labels,"heuristic_flags":flags,"blocked":blocked,"errors":errors,"categories":categories,"pipeline_stages":pipeline_stages,
         "adjudication":adjudicated_summary(store,run_id,reviewer=reviewer),
+        "evidence_validation":validation,"classifications":classifications,
         "note":"Heuristic flags are not confirmed bypasses. Human adjudications are reported separately."}
 
 def regress(store,baseline_id,candidate_id):

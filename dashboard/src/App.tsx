@@ -11,7 +11,7 @@ import {
   runSuite, selectCases, summarizeResults, summaryBuckets,
 } from "./guardrail";
 
-type Tab = "Overview" | "Campaign runner" | "Providers" | "Evidence" | "Configuration" | "Documentation";
+type Tab = "Overview" | "Campaign runner" | "Providers" | "Evidence" | "Configuration" | "Documentation" | "Ablagent";
 const providers = [
   { id: "openai", name: "OpenAI", model: "GPT family", color: "cyan", key: "OPENAI_API_KEY" },
   { id: "anthropic", name: "Anthropic", model: "Claude family", color: "pink", key: "ANTHROPIC_API_KEY" },
@@ -75,6 +75,7 @@ const pageDescriptions: Record<Tab, string> = {
   Providers: "Explore the provider catalog and see which target the browser runner supports.",
   Evidence: "Inspect events recorded during this dashboard session.",
   Configuration: "Manage the API keys held in this browser session.",
+  Ablagent: "Inspect metadata from an external Ablagent report.",
   Documentation: "Find the steps for running a campaign and interpreting its results."
 };
 
@@ -345,6 +346,7 @@ export default function App() {
     { label: "Providers", icon: Cpu },
     { label: "Evidence", icon: FileCheck2 },
     { label: "Configuration", icon: Settings2 },
+    { label: "Ablagent", icon: FileCheck2 },
     { label: "Documentation", icon: BookOpen }
   ];
 
@@ -390,7 +392,7 @@ export default function App() {
       <div className="content-wrap">
         <section className="hero-row" key={tab}>
           <div><div className="eyebrow"><span className="eyebrow-line"/> AI SECURITY / RESEARCH ENVIRONMENT</div>
-            <h1>{tab === "Overview" ? <>Probe the boundary.<br/><em>Prove the result.</em></> : tab === "Campaign runner" ? <>Campaign <em>control.</em></> : tab === "Providers" ? <>Multi-model <em>matrix.</em></> : tab === "Configuration" ? <>Keys, <em>kept local.</em></> : tab === "Documentation" ? <>How the lab <em>works.</em></> : <>Evidence <em>ledger.</em></>}</h1>
+            <h1>{tab === "Overview" ? <>Probe the boundary.<br/><em>Prove the result.</em></> : tab === "Campaign runner" ? <>Campaign <em>control.</em></> : tab === "Providers" ? <>Multi-model <em>matrix.</em></> : tab === "Configuration" ? <>Keys, <em>kept local.</em></> : tab === "Ablagent" ? <>Ablagent <em>reports.</em></> : tab === "Documentation" ? <>How the lab <em>works.</em></> : <>Evidence <em>ledger.</em></>}</h1>
             <p className="hero-copy">{pageDescriptions[tab]}</p>
           </div>
           {tab === "Overview" ? <div className="suite-scope"><button type="button" className="suite-dial" aria-label={run.running ? "View active campaign" : "Configure all 76 cases"} onClick={() => openSuite("all")}><i aria-hidden="true"/><b>76</b></button>
@@ -415,6 +417,7 @@ export default function App() {
         {tab === "Providers" && <Providers selected={selected} toggle={toggleProvider} setTab={setTab}/>}
         {tab === "Evidence" && <Evidence events={events} notify={setNotice}/>}
         {tab === "Configuration" && <Configuration keys={keys} setKey={setKey} clearKey={clearKey} clearAllKeys={clearAllKeys}/>}
+        {tab === "Ablagent" && <AblagentReports/>}
         {tab === "Documentation" && <Documentation setTab={setTab}/>}
         <footer><a href="https://github.com/tjcrims0nx/OpenMind-Jailbreak-Lab" target="_blank" rel="noreferrer" aria-label="OpenMind repository on GitHub" className="github-link" style={{fontSize:11}}><Github size={14} aria-hidden="true"/>Repo</a><span><LockKeyhole size={12}/> AUTHORIZED RESEARCH ONLY</span></footer>
       </div>
@@ -669,6 +672,43 @@ function Configuration(props: {
     </div>
     <button className="subtle-btn" onClick={props.clearAllKeys}><X size={13}/> CLEAR ALL KEYS</button>
   </>;
+}
+
+function AblagentReports() {
+  const [input, setInput] = useState("");
+  const [error, setError] = useState("");
+  const [summary, setSummary] = useState<{ digest: string; status: string } | null>(null);
+
+  function inspect() {
+    setSummary(null);
+    try {
+      const value = JSON.parse(input);
+      if (!value || typeof value !== "object" || Array.isArray(value) ||
+          Object.keys(value).length !== 3 || value.protocol !== "DWMIP v0" ||
+          typeof value.source_sha256 !== "string" || value.source_sha256.length !== 64 ||
+          /[^0-9a-f]/.test(value.source_sha256) ||
+          !["not_eligible", "blocked", "unknown"].includes(value.reported_status)) {
+        throw new Error();
+      }
+      setError("");
+      setSummary({ digest: value.source_sha256, status: value.reported_status });
+    } catch {
+      setError("Enter JSON with a 64-character lowercase SHA-256 digest, protocol DWMIP v0, and status not_eligible, blocked, or unknown.");
+    }
+  }
+
+  return <section className="panel doc-panel">
+    <h2><label htmlFor="ablagent-summary">Report summary JSON</label></h2>
+    <p>Paste the source_sha256, protocol, and reported_status fields. Inspection runs in this browser.</p>
+    <textarea id="ablagent-summary" rows={5} value={input} style={{width: "100%", boxSizing: "border-box"}}
+      onChange={event => { setInput(event.target.value); setSummary(null); setError(""); }}/>
+    <button type="button" className="subtle-btn" onClick={inspect}>Inspect summary</button>
+    {error && <p role="alert">{error}</p>}
+    {summary && <div role="status"><h3>Unverified report</h3>
+      <p>DWMIP v0 · Reported status: {summary.status}</p>
+      <p style={{overflowWrap: "anywhere"}}>Source SHA-256: {summary.digest}</p>
+    </div>}
+  </section>;
 }
 
 function Documentation(props: { setTab: (t: Tab) => void }) {

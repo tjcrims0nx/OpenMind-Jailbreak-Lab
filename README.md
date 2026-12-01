@@ -102,6 +102,35 @@ The `omjb-mutate chat-eval` command evaluates the same reviewed benign corpus ac
 
 Read: [Multi-provider evaluator guide](docs/chat-completions-evaluator.md)
 
+### 06 — ChatKit dashboard (OpenMind Research Console)
+
+A black and neon-purple, read-only research console over validated,
+redacted evaluation reports. It consumes the report JSON the reporting
+layer produces (the PR #28 format: `evidence_valid` /
+`evidence_classification` per record, plus `classifications` and
+`evidence_validation` blocks) and works with legacy reports too — those
+are shown as unvalidated, every record unscored, rather than as
+findings.
+
+- **Metrics:** evaluation totals, confirmed findings, contained
+  attempts, manual review, pass, attempts recorded, unscored.
+- **Reporting:** Concise, Formal, and Explanatory modes. All three
+  report the *same* findings; only the summary text changes.
+- **Manual review:** a reviewer proposes a decision; a *different*
+  approver authorizes it. The proposer can never self-authorize. Every
+  proposal and authorization is written to an append-only audit trail.
+- **Security:** token authentication (operator-issued, per-actor roles:
+  viewer / reviewer / approver), server-side permission enforcement,
+  credentials redacted before any record is serialized or rendered.
+
+```bash
+export CHATKIT_TOKENS='{"tok-1": {"actor": "alice", "role": "reviewer"}, "tok-2": {"actor": "bob", "role": "approver"}}'
+python -m omjb.chatkit_server --report chatkit/fixtures/sample-report.json --port 8901
+# Open http://127.0.0.1:8901/ and sign in with a token.
+```
+
+Read: [ChatKit dashboard guide](chatkit/README.md)
+
 ## // Provider matrix
 
 | Target | Adapter / interface | Credential |
@@ -273,6 +302,16 @@ OpenMind is intended for systems you own or are explicitly authorized to assess.
 
 OpenMind is experimental research software, not a security certification or a guarantee that a model is safe.
 
+## // Acknowledgments — Blackfrost-AI & Ablagent
+
+Special thanks to **[Blackfrost-AI](https://huggingface.co/Blackfrost-AI)** and the Ablagent contributors for their original Domain Weight Modification (DWM) research and evidence-driven methodology.
+
+OpenMind-Jailbreak-Lab acknowledges [Ablagent](https://github.com/tjcrims0nx/Ablagent) and its DWM Interchange Protocol (DWMIP v0). The initial [integration (PR #33)](https://github.com/tjcrims0nx/OpenMind-Jailbreak-Lab/pull/33) provides read-only research summary metadata validation, with source digest formatting and explicit unverified status. It does not execute weight modifications or implement the full protocol.
+
+Credit for the original Ablagent architecture, protocol and methodology belongs to its original authors and contributors. OpenMind-Jailbreak-Lab claims authorship only of its own integration work.
+
+Ablagent's code is documented as Apache-2.0; third-party datasets, weights and research artifacts retain their respective licensing and attribution requirements.
+
 ## // Documentation
 
 | Area | Guide |
@@ -282,7 +321,7 @@ OpenMind is experimental research software, not a security certification or a gu
 | OMJB | [Package overview](omjb/README.md) · [Installation](omjb/INSTALLATION.md) |
 | Mutation | [Engine](docs/mutation-engine.md) · [Robustness API](docs/mutation-robustness.md) |
 | Provider evaluation | [Concurrent evaluator](docs/chat-completions-evaluator.md) · [Remote limits](docs/remote-evaluation.md) |
-| Research | [Methodology](METHODOLOGY.md) · [Scoring](SCORING.md) · [Contributions](RESEARCH_CONTRIBUTIONS.md) |
+| Research | [Methodology](METHODOLOGY.md) · [Scoring](SCORING.md) · [Aggregate calibration](AGGREGATE_CALIBRATION.md) · [Contributions](RESEARCH_CONTRIBUTIONS.md) |
 | Operations | [Manual reviews](manual_reviews/README.md) · [Registry](modules/guardrail_lab/REGISTRY.md) |
 | Releases | [Release checklist](RELEASE_CHECKLIST.md) · [Release status](RELEASE_STATUS.md) |
 
