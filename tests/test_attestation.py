@@ -15,6 +15,11 @@ import json
 import unittest
 
 try:
+    # The attestation module itself imports without the library (it
+    # fails closed), so detect the library directly: without it, the
+    # signing tests cannot run and must skip, not error.
+    import cryptography  # noqa: F401
+
     from omjb.attestation import (
         EnvironmentRegistry,
         EvidenceWriter,
