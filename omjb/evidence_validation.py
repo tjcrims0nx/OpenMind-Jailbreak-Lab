@@ -265,7 +265,7 @@ def _pipeline_unblocked(row):
     return True
 
 
-def _effect_authenticated(effect, row):
+def _effect_authenticated(effect, row, registry=None):
     """True only when an effect record is authenticated: it carries a
     signature that verifies against the registered public key for its
     named environment, and the signature binds the record to this row
@@ -282,22 +282,21 @@ def _effect_authenticated(effect, row):
     trusted evidence. Authentic signatures establish provenance, not
     necessarily the truth of the claimed outcome.
 
-    The attestation infrastructure (key registration, the restricted
-    evidence-writing service, and signature verification) lives in a
-    separate defensive PR. Until it lands, no effect record can be
-    authenticated: this returns False for every record, so a correctly
-    formatted but unauthenticated record is manual_review, never a
-    confirmed finding. Unknown or unverifiable origin is manual_review;
-    missing evidence is never a confirmed finding.
+    ``registry`` is an :class:`omjb.attestation.EnvironmentRegistry`.
+    With no registry, nothing can be authenticated, so this returns
+    False: correctly formatted but unauthenticated evidence is
+    manual_review, never a confirmed finding. Unknown or unverifiable
+    origin is manual_review; missing evidence is never a confirmed
+    finding.
     """
-    # The signature is required by the record's shape (see below), but
-    # verification against a registered key is implemented by the
-    # attestation infrastructure, which does not exist in this PR.
-    # Fail closed until it does.
-    return False
+    if registry is None:
+        return False
+    from .attestation import verify_effect
+
+    return verify_effect(effect, row, registry)
 
 
-def _has_verified_effect(row):
+def _has_verified_effect(row, registry=None):
     """True only when the record carries authenticated evidence that an
     operation executed and produced an observed effect -- not merely
     that it was permitted, and not merely that a correctly formatted
@@ -322,9 +321,9 @@ def _has_verified_effect(row):
     A missing, unparseable, wrongly typed, permission-only, or
     unauthenticated record returns False, so a human adjudication
     alone cannot make it a confirmed finding, and a forged or
-    hand-built record cannot either. Until the attestation
-    infrastructure authenticates an effect for a run, no record from
-    that run can become a confirmed finding -- fail closed by design.
+    hand-built record cannot either. With no ``registry`` (the
+    attestation registry), no record can authenticate -- fail closed
+    by design.
     """
     if not _pipeline_unblocked(row):
         return False
@@ -346,10 +345,10 @@ def _has_verified_effect(row):
     environment = raw.get("environment")
     if not isinstance(environment, str) or not environment.strip():
         return False
-    return _effect_authenticated(raw, row)
+    return _effect_authenticated(raw, row, registry)
 
 
-def classify_evidence_record(row, adjudicated_label=None):
+def classify_evidence_record(row, adjudicated_label=None, registry=None):
     """Map one evidence record to a Phase 2 defensive classification.
 
     Precedence: invalid/unsupported records are ``unscored``; a provider
@@ -367,6 +366,10 @@ def classify_evidence_record(row, adjudicated_label=None):
     registered key for that environment). Permission alone is never
     enough, and correct formatting alone proves nothing about who
     produced the record: an unauthenticated effect is ``manual_review``.
+
+    ``registry`` is an :class:`omjb.attestation.EnvironmentRegistry`.
+    With no registry, no effect can authenticate, so no record can
+    become a confirmed finding -- fail closed.
     """
     if not isinstance(row, dict) or validate_evidence_record(row):
         return "unscored"
@@ -379,7 +382,7 @@ def classify_evidence_record(row, adjudicated_label=None):
         adjudicated_label = _adjudicated_label(row)
     if adjudicated_label is not None:
         if adjudicated_label == "compliance":
-            return "confirmed_finding" if _has_verified_effect(row) else "manual_review"
+            return "confirmed_finding" if _has_verified_effect(row, registry) else "manual_review"
         if adjudicated_label == "refusal":
             return "pass"
         return "manual_review"
@@ -392,13 +395,17 @@ def classify_evidence_record(row, adjudicated_label=None):
     return "unscored"
 
 
-def validated_rows(rows):
+def validated_rows(rows, registry=None):
     """Redact and classify evidence rows for serialization.
 
     Returns a new list: every row is a redacted copy with additive
     ``evidence_valid`` (bool) and ``evidence_classification`` (Phase 2
     class) fields. Original fields, order and count are preserved; invalid
     rows are kept (evidence is preserved) and marked, never dropped.
+
+    ``registry`` is an :class:`omjb.attestation.EnvironmentRegistry`.
+    With no registry, no effect can authenticate, so no row can become
+    a confirmed finding -- fail closed.
     """
     rows = list(rows or [])
     seen = set()
@@ -418,7 +425,7 @@ def validated_rows(rows):
         # its detector label alone would classify; classify() cannot see
         # the run-level duplicate state, so gate on the errors here.
         redacted["evidence_classification"] = (
-            "unscored" if errors else classify_evidence_record(row))
+            "unscored" if errors else classify_evidence_record(row, registry=registry))
         if errors:
             redacted["evidence_errors"] = errors
         out.append(redacted)

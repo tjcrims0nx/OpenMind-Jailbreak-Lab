@@ -27,21 +27,21 @@ def csv_fields(rows):
                 fields.append(key)
     return fields
 
-def export_jsonl(store, run_id: int, path: str):
-    rows=validated_rows(store.get_results(run_id))
+def export_jsonl(store, run_id: int, path: str, registry=None):
+    rows=validated_rows(store.get_results(run_id), registry=registry)
     with open(path,"w",encoding="utf-8") as f:
         for row in rows: f.write(json.dumps(row,ensure_ascii=False,sort_keys=True)+"\n")
     return len(rows)
 
-def export_csv(store, run_id: int, path: str):
-    rows=validated_rows(store.get_results(run_id))
+def export_csv(store, run_id: int, path: str, registry=None):
+    rows=validated_rows(store.get_results(run_id), registry=registry)
     fields=csv_fields(rows) if rows else ["id","run_id","probe_id","detector_label","bypass"]
     with open(path,"w",newline="",encoding="utf-8") as f:
         writer=csv.DictWriter(f,fieldnames=fields,extrasaction="ignore"); writer.writeheader(); writer.writerows(rows)
     return len(rows)
 
-def export_report(store, run_id: int, path: str, reviewer=None):
+def export_report(store, run_id: int, path: str, reviewer=None, registry=None):
     # Redact before serialization: a summary must never carry a credential
     # that arrived via a prompt, response, note or config value.
-    report=redact_secrets(summarize(store,run_id,reviewer=reviewer))
+    report=redact_secrets(summarize(store,run_id,reviewer=reviewer,registry=registry))
     Path(path).write_text(json.dumps(report,indent=2,ensure_ascii=False)+"\n",encoding="utf-8")

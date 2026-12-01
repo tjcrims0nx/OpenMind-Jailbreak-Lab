@@ -15,6 +15,7 @@ parquet = ["pyarrow>=14.0"]
 api = ["httpx>=0.27"]
 server = ["fastapi>=0.110", "uvicorn>=0.29", "httpx>=0.27"]
 guard = ["fastapi>=0.110", "uvicorn>=0.29", "httpx>=0.27"]
+attestation = ["cryptography>=42"]
 test = []
 
 [project.scripts]

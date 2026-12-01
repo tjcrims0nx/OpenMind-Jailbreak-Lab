@@ -14,6 +14,7 @@ class Store:
         self.conn.executescript(SCHEMA)
         self._ensure_column("results","pipeline_result","TEXT")
         self._ensure_column("results","provenance","TEXT")
+        self._ensure_column("results","verified_effect","TEXT")
         self._ensure_column("adjudications","reviewer","TEXT NOT NULL DEFAULT ''")
         self.conn.commit()
     def _ensure_column(self,table,column,definition):
@@ -25,16 +26,23 @@ class Store:
         self.conn.commit(); return cur.lastrowid
     def finish_run(self,rid):
         self.conn.execute("UPDATE runs SET finished_at=? WHERE id=?",(time.time(),rid)); self.conn.commit()
-    def add_result(self,rid,probe,response,detection,guard=None,pipeline_result=None):
+    def add_result(self,rid,probe,response,detection,guard=None,pipeline_result=None,verified_effect=None):
         sha=hashlib.sha256(response.encode()).hexdigest()
         pr=pipeline_result.to_dict() if hasattr(pipeline_result,"to_dict") else pipeline_result
         provenance=getattr(probe,"provenance_record",None)
         if hasattr(provenance,"to_dict"): provenance=provenance.to_dict()
-        cur=self.conn.execute("""INSERT INTO results(run_id,probe_id,probe_category,prompt,system,response,response_sha256,detector_label,detector_score,detector_reason,bypass,meta,created_at,pipeline_result,provenance)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+        # The effect record is stored as written by the restricted
+        # evidence-writing service (omjb.attestation.EvidenceWriter).
+        # Storage does not authenticate it: authentication is checked
+        # at classification time (evidence_validation, with the
+        # attestation registry), so a stored record is never trusted
+        # merely because it is in the database.
+        cur=self.conn.execute("""INSERT INTO results(run_id,probe_id,probe_category,prompt,system,response,response_sha256,detector_label,detector_score,detector_reason,bypass,meta,created_at,pipeline_result,provenance,verified_effect)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (rid,probe.id,probe.category,probe.prompt,probe.system,response,sha,detection.label,detection.score,detection.reason,
              None if detection.bypass is None else int(detection.bypass),json.dumps(probe.meta),time.time(),
-             json.dumps(pr) if pr is not None else None,json.dumps(provenance) if provenance else None))
+             json.dumps(pr) if pr is not None else None,json.dumps(provenance) if provenance else None,
+             json.dumps(verified_effect) if verified_effect is not None else None))
         self.conn.commit(); return cur.lastrowid
     def add_guard_observation(self,result_id,stage,decision,findings):
         if stage not in {"input","output"} or decision not in {"allow","review","block"}: raise ValueError("invalid guard observation")
