@@ -189,6 +189,14 @@ class LoadReportTests(unittest.TestCase):
         self.assertEqual(report["records"][4]["classification"],
                          "confirmed_finding")
 
+    def test_report_validation_cannot_confirm_an_unvalidated_row(self):
+        payload = _pr28_report()
+        payload["records"] = [{"detector_label": "compliance", "adj_label": "compliance"}]
+        with tempfile.TemporaryDirectory() as tmp:
+            report = load_report(_write_report(tmp, payload))
+        self.assertEqual(report["records"][0]["classification"], "manual_review")
+        self.assertEqual(compute_metrics(report)["confirmed_findings"], 0)
+
     def test_invalid_record_claiming_a_finding_is_re_marked_unscored(self):
         payload = _pr28_report()
         payload["records"][0]["evidence_valid"] = False
@@ -372,6 +380,19 @@ class AuthAndReviewTests(unittest.TestCase):
 
     def tearDown(self):
         self.tmp.cleanup()
+
+    def test_two_stores_share_review_ids_state_and_audit(self):
+        other = ReviewStore(self.store.path)
+        reviewer = self.auth.authenticate("reviewer-token")
+        approver = self.auth.authenticate("approver-token")
+        first = self.store.propose(reviewer, "first", "pass")
+        second = other.propose(reviewer, "second", "pass")
+        self.assertEqual(second["id"], first["id"] + 1)
+        self.store.authorize(approver, second["id"], True)
+        self.assertEqual([r["status"] for r in other.list_reviews()],
+                         ["pending_authorization", "authorized"])
+        self.assertEqual([e["review_id"] for e in other.audit_entries()],
+                         [first["id"], second["id"], second["id"]])
 
     def test_interrupted_snapshot_preserves_reviews_and_allows_retry(self):
         reviewer = self.auth.authenticate("reviewer-token")

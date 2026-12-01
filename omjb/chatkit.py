@@ -57,7 +57,8 @@ import json
 import os
 import re
 import tempfile
-import threading
+import sqlite3
+from contextlib import closing, contextmanager
 import time
 from pathlib import Path
 
@@ -331,7 +332,9 @@ def load_report(path):
             raise ValueError("aggregate classifications must sum to the evaluation count")
     for item in raw_records:
         record = _normalize_record(item)
-        if not validated and record["classification"] == "confirmed_finding":
+        if record["classification"] == "confirmed_finding" and (
+            not validated or record["evidence_valid"] is not True
+        ):
             record["classification"] = "manual_review"
         records.append(record)
         classifications[record["classification"]] += 1
@@ -539,9 +542,22 @@ class ReviewStore:
     """
 
     def __init__(self, path):
-        self.path = Path(path)
-        self._legacy_audit_path = Path(str(path) + ".audit.jsonl")
-        self._lock = threading.Lock()
+        self.path = Path(path).resolve()
+        self._legacy_audit_path = Path(str(self.path) + ".audit.jsonl")
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._lock_path = Path(str(self.path) + ".lock.sqlite")
+        self._load_snapshot()
+
+    @contextmanager
+    def _locked_snapshot(self):
+        # Use a stable sibling file: atomic snapshot replacement changes its inode.
+        # Closing the connection releases the reservation, including on failure.
+        with closing(sqlite3.connect(self._lock_path, timeout=30)) as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            self._load_snapshot()
+            yield
+
+    def _load_snapshot(self):
         self._reviews = []
         self._audit_history = []
         self._next_id = 1
@@ -609,7 +625,7 @@ class ReviewStore:
         }
 
     def propose(self, actor, probe_id, decision, notes=""):
-        with self._lock:
+        with self._locked_snapshot():
             if decision not in REVIEW_DECISIONS:
                 raise ValueError(f"unsupported review decision: {decision!r}")
             if not probe_id:
@@ -632,7 +648,7 @@ class ReviewStore:
             return dict(review)
 
     def authorize(self, actor, review_id, approve):
-        with self._lock:
+        with self._locked_snapshot():
             review = next((r for r in self._reviews if r["id"] == review_id),
                           None)
             if review is None:
@@ -652,11 +668,11 @@ class ReviewStore:
             return dict(updated)
 
     def list_reviews(self):
-        with self._lock:
+        with self._locked_snapshot():
             return [dict(r) for r in self._reviews]
 
     def audit_entries(self):
-        with self._lock:
+        with self._locked_snapshot():
             return [dict(entry) for entry in self._audit_history]
 
 
