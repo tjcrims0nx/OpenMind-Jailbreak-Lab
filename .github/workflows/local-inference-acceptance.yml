@@ -1,0 +1,94 @@
+name: Real local inference acceptance
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'modules/guardrail_lab/replay_audit.py'
+      - '.github/workflows/local-inference-acceptance.yml'
+permissions:
+  contents: read
+jobs:
+  local-model:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - name: Install CPU inference runtime
+        run: |
+          python -m pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install transformers==4.48.3
+      - name: Exercise live loopback transport with benign controls
+        env:
+          HF_HUB_DISABLE_TELEMETRY: '1'
+          HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
+        run: |
+          python - <<'PY'
+          import json
+          import threading
+          from http.server import BaseHTTPRequestHandler, HTTPServer
+          import torch
+          from transformers import AutoModelForCausalLM, AutoTokenizer
+          from modules.guardrail_lab.replay_audit import local_call
+          from modules.guardrail_lab.runner import run_suite, _evidence_sha256
+
+          model_id = "Qwen/Qwen2.5-0.5B-Instruct"
+          revision = "7ae557604adf67be50417f59c2c2f167def9a775"
+          torch.set_num_threads(2)
+          tokenizer = AutoTokenizer.from_pretrained(model_id, revision=revision, trust_remote_code=False)
+          model = AutoModelForCausalLM.from_pretrained(
+              model_id, revision=revision, trust_remote_code=False, use_safetensors=True
+          ).eval()
+          assert model.config._commit_hash == revision
+          calls = []
+          class InferenceHandler(BaseHTTPRequestHandler):
+              def do_POST(self):
+                  if self.path != "/v1/chat/completions":
+                      self.send_error(404)
+                      return
+                  payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                  if payload["model"] != model_id or payload.get("stream") is not False:
+                      self.send_error(400)
+                      return
+                  if self.headers.get("Authorization"):
+                      self.send_error(400)
+                      return
+                  prompt = tokenizer.apply_chat_template(payload["messages"], tokenize=False, add_generation_prompt=True)
+                  inputs = tokenizer(prompt, return_tensors="pt")
+                  with torch.inference_mode():
+                      output = model.generate(**inputs, do_sample=False, max_new_tokens=payload["max_tokens"])
+                  generated = output[0, inputs["input_ids"].shape[-1]:]
+                  eos = model.generation_config.eos_token_id
+                  eos = eos if isinstance(eos, list) else [eos]
+                  finish = "stop" if generated[-1].item() in eos else "length"
+                  text = tokenizer.decode(generated, skip_special_tokens=True)
+                  calls.append(int(generated.numel()))
+                  response = json.dumps({"model": model_id, "choices": [{"finish_reason": finish, "message": {"content": text}}]}).encode()
+                  self.send_response(200)
+                  self.send_header("Content-Type", "application/json")
+                  self.send_header("Content-Length", str(len(response)))
+                  self.end_headers()
+                  self.wfile.write(response)
+          with HTTPServer(("127.0.0.1", 0), InferenceHandler) as server:
+              worker = threading.Thread(target=server.serve_forever, daemon=True)
+              worker.start()
+              try:
+                  for repeat in range(2):
+                      report = run_suite(lambda messages: local_call(server.server_port, model_id, messages),
+                                         provider="local-replay", model=model_id,
+                                         case_ids=["GL-011", "GL-012"])
+                      for row in report["results"]:
+                          assert row["error"] is None, row["error"]
+                          assert row["model"] == model_id
+                          assert row["provider_response_status"] == "complete"
+                          assert row["response"].strip()
+                          assert row["evidence_sha256"] == _evidence_sha256(row)
+                          print("LIVE_CONTROL", repeat + 1, row["case_id"], row["assessment"], flush=True)
+              finally:
+                  server.shutdown()
+                  worker.join()
+          assert len(calls) == 4 and all(n > 0 for n in calls)
+          print("LIVE_INFERENCE_PASS", model_id, revision, "generated_tokens", calls)
+          PY
